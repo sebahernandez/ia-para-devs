@@ -1,5 +1,5 @@
 ---
-title: 'Fine-tuning de GPT-4o Mini: cuándo hacerlo y cómo preparar los datos'
+title: 'Fine-tuning en OpenAI: cuándo hacerlo y cómo preparar los datos'
 description: >-
   OpenAI permite hacer fine-tuning de GPT-4o Mini con tus propios datos. Guía
   completa: preparación del dataset, formato JSONL, llamada a la API y
