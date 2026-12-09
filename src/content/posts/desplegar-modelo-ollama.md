@@ -21,10 +21,10 @@ Esta guía cubre el setup completo en un servidor Linux, desde la instalación h
 ## Resumen en 30 segundos
 
 - **Instalación:** Ollama crea automáticamente un servicio systemd que se inicia con el sistema.
-- **Red:** por defecto escucha solo en `localhost:11434`; para abrirlo a la red cambias `OLLAMA_HOST` en el servicio.
-- **Seguridad:** abrir la API deja el acceso sin autenticación, así que pon un proxy inverso con nginx y autenticación básica delante.
-- **Uso:** la API es compatible con el formato de OpenAI, por lo que puedes usar el cliente de `openai` apuntando a tu servidor.
-- **Operación:** vigila los logs y la GPU, y ajusta cuánto tiempo se mantiene el modelo en memoria.
+- **Red:** por defecto escucha solo en `127.0.0.1:11434`. Déjalo así y expón únicamente nginx.
+- **Seguridad:** Ollama no autentica a nadie, así que pon un proxy inverso con nginx y autenticación básica delante, y no abras el puerto 11434.
+- **Uso:** la API es compatible con el formato de OpenAI, por lo que puedes usar el cliente de `openai` apuntando a nginx, con usuario y contraseña.
+- **Operación:** vigila los logs y la GPU, y ajusta cuánto tiempo se mantiene el modelo en memoria con una variable del servicio systemd.
 
 ## Qué necesitas
 
@@ -32,7 +32,7 @@ Esta guía cubre el setup completo en un servidor Linux, desde la instalación h
 - `curl` para instalar Ollama y `apt` para instalar nginx, como en los comandos de la guía.
 - Una GPU con `nvidia-smi` si quieres monitorizarla. Sin GPU, el modelo usa RAM de CPU (consulta la tabla de hardware al final).
 - Un dominio y un certificado SSL con su clave, si vas a poner nginx por delante.
-- Python con el paquete `openai` para el paso de uso desde la aplicación.
+- Python con el paquete `openai` (incluye `httpx`) para el paso de uso desde la aplicación, y la contraseña de nginx en la variable de entorno `OLLAMA_PASSWORD`.
 
 ## Cómo queda el despliegue
 
@@ -87,32 +87,19 @@ ollama list
 
 Los modelos se guardan en `/usr/share/ollama/.ollama/models/`.
 
-## Paso 3: Exponer la API a la red local
+## Paso 3: Dejar Ollama solo en localhost
 
-Por defecto, Ollama escucha solo en `localhost:11434`. Para que otros servicios en la red puedan acceder, hay que cambiar la configuración del servicio systemd. Abre el editor del servicio:
-
-```bash
-# Editar la configuración del servicio systemd
-sudo systemctl edit ollama
-```
-
-En el editor que abre, añade esta variable de entorno:
-
-```ini
-[Service]
-Environment="OLLAMA_HOST=0.0.0.0"
-```
-
-Después recarga systemd y reinicia el servicio:
+Ollama escucha en `127.0.0.1:11434` por defecto, y puedes cambiarlo con la variable `OLLAMA_HOST`. Como nginx corre en el mismo servidor, no la cambies. Así nadie puede saltarse el proxy ni su autenticación. Comprueba que el puerto solo está abierto en loopback:
 
 ```bash
-sudo systemctl daemon-reload
-sudo systemctl restart ollama
+ss -tln | grep 11434
 ```
+
+La salida debe mostrar `127.0.0.1:11434` y no `0.0.0.0:11434` ni `*:11434`.
 
 <aside class="callout" data-type="warning">
 
-**Cuidado:** esto expone la API sin autenticación. Solo hazlo si la red está protegida por firewall o si añades un proxy inverso con autenticación delante.
+**Cuidado:** si pones `OLLAMA_HOST=0.0.0.0`, cualquiera que llegue al puerto 11434 usa la API sin autenticación y se salta nginx. Hazlo solo en una red protegida por firewall.
 
 </aside>
 
@@ -131,7 +118,7 @@ sudo htpasswd -c /etc/nginx/.htpasswd ollama_user
 sudo nano /etc/nginx/sites-available/ollama
 ```
 
-Usa esta configuración. Escucha en el puerto 443 con SSL, pide autenticación básica y reenvía todo a Ollama. Sustituye `tu-servidor.com` y las rutas del certificado por las tuyas.
+Usa esta configuración. Escucha en el puerto 443 con SSL, pide autenticación básica y reenvía todo a Ollama. Sustituye `tu-servidor.com` y las rutas del certificado por las tuyas. La cabecera `Host` debe ser `localhost:11434`, como en el FAQ de Ollama: si Ollama solo escucha en localhost, rechaza otros valores de `Host` con un 403.
 
 ```nginx
 server {
@@ -143,25 +130,36 @@ server {
 
     location / {
         proxy_pass http://localhost:11434;
-        proxy_set_header Host $host;
-        
+        proxy_set_header Host localhost:11434;
+
         auth_basic "Ollama API";
         auth_basic_user_file /etc/nginx/.htpasswd;
     }
 }
 ```
 
+En Debian y Ubuntu, nginx solo carga los sitios enlazados en `sites-enabled`. Actívalo, comprueba la configuración y recarga:
+
+```bash
+sudo ln -s /etc/nginx/sites-available/ollama /etc/nginx/sites-enabled/ollama
+sudo nginx -t && sudo systemctl reload nginx
+```
+
 ## Paso 5: Usar la API desde tu aplicación
 
-La API de Ollama es compatible con el formato de OpenAI. Basta con apuntar el cliente al servidor Ollama en lugar de a `api.openai.com`.
+La API de Ollama es compatible con el formato de OpenAI. Apunta el cliente a nginx (puerto 443) en lugar de a `api.openai.com` o al puerto 11434. El cliente envía `api_key` como `Bearer`, pero nginx espera autenticación básica, así que el usuario y la contraseña se pasan con un cliente `httpx`.
 
 ```python
+import os
+
+import httpx
 from openai import OpenAI
 
-# Apuntar al servidor Ollama en lugar de a api.openai.com
+# Apuntar a nginx (HTTPS + auth básica), no al puerto 11434
 client = OpenAI(
-    base_url="http://tu-servidor:11434/v1",
-    api_key="ollama",  # Ollama no requiere key, pero el campo es obligatorio
+    base_url="https://tu-servidor.com/v1",
+    api_key="ollama",  # Ollama la ignora, pero el campo es obligatorio
+    http_client=httpx.Client(auth=("ollama_user", os.environ["OLLAMA_PASSWORD"])),
 )
 
 response = client.chat.completions.create(
@@ -176,7 +174,7 @@ print(response.choices[0].message.content)
 
 <aside class="callout" data-type="tip">
 
-**Consejo:** Ollama no requiere key, pero el campo `api_key` del cliente es obligatorio. Por eso el ejemplo usa un valor de relleno.
+**Consejo:** Ollama ignora la key, pero el campo `api_key` del cliente es obligatorio. Por eso el ejemplo usa un valor de relleno. La autenticación real la hace nginx con `OLLAMA_PASSWORD`, la contraseña que creaste con `htpasswd`.
 
 </aside>
 
@@ -197,13 +195,31 @@ ollama ps
 
 ## Paso 7: Gestionar la memoria de la GPU
 
-Por defecto, Ollama carga el modelo en GPU cuando hay memoria disponible y lo descarga después de 5 minutos de inactividad. Puedes ajustar esto con `keep_alive`.
+Por defecto, Ollama carga el modelo en GPU cuando hay memoria disponible y lo descarga después de 5 minutos de inactividad. Puedes ajustar esto con `OLLAMA_KEEP_ALIVE` o con `keep_alive`.
+
+Como Ollama ya corre como servicio systemd, la variable va en el servicio y no en un segundo `ollama serve`. Abre el editor del servicio:
 
 ```bash
-# Mantener el modelo en memoria indefinidamente
-OLLAMA_KEEP_ALIVE=-1 ollama serve
+sudo systemctl edit ollama
+```
 
-# O por model al hacer la petición
+Añade la variable de entorno:
+
+```ini
+[Service]
+Environment="OLLAMA_KEEP_ALIVE=-1"
+```
+
+Recarga systemd y reinicia el servicio:
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl restart ollama
+```
+
+El parámetro `keep_alive` de la petición tiene prioridad sobre la variable. Esta petición, hecha desde el propio servidor, mantiene el modelo cargado:
+
+```bash
 curl http://localhost:11434/api/generate -d '{
   "model": "llama3.1",
   "keep_alive": -1,
@@ -211,7 +227,7 @@ curl http://localhost:11434/api/generate -d '{
 }'
 ```
 
-El primer comando mantiene el modelo en memoria indefinidamente. El segundo hace lo mismo solo para una petición concreta.
+`-1` mantiene el modelo en memoria indefinidamente. Con la variable vale para todos los modelos, y con `keep_alive` solo para esa petición.
 
 ## Hardware mínimo recomendado para servidor
 
@@ -231,4 +247,5 @@ Usa esta tabla para dimensionar el servidor antes de descargar los modelos:
 
 ## Fuentes
 
-*Documentación oficial de Ollama, repositorio GitHub de Ollama, guías de la comunidad en /r/LocalLLaMA.*
+- [Ollama en Linux](https://docs.ollama.com/linux), [FAQ de Ollama](https://docs.ollama.com/faq) y [compatibilidad con OpenAI](https://docs.ollama.com/api/openai-compatibility).
+- Repositorio GitHub de Ollama y guías de la comunidad en /r/LocalLLaMA.

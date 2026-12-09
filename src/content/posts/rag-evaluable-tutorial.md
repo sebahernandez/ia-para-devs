@@ -107,7 +107,7 @@ Este archivo es tu contrato. Cada cambio en el pipeline se valida contra él.
 
 La idea clave es que cada componente devuelva metadata evaluable. El retriever no solo devuelve texto: devuelve qué documentos usó. La generación no solo devuelve la respuesta: registra qué contexto recibió.
 
-En `rag_query`, `retrieved_ids` sirve para context recall y `context` sirve para faithfulness.
+En `rag_query`, `retrieved_ids` sirve para context recall y `context` sirve para faithfulness. `retriever` y `llm` son marcadores de tus propios objetos: cualquier retriever cuyos documentos tengan `id` y `text`, y cualquier LLM con un método de generación.
 
 ```python
 def rag_query(question):

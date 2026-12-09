@@ -30,7 +30,7 @@ En esta guía vas a crear el endpoint en el backend con Node.js, consumirlo desd
 - Un proyecto Next.js con App Router, porque el backend es un Route Handler en `app/api/chat/route.ts`.
 - El paquete `openai` o `@anthropic-ai/sdk`, según el proveedor, y su API key en el entorno del servidor. Para Anthropic, consulta [primeros pasos con la API de Anthropic](/blog/primeros-pasos-anthropic-api/).
 - React para el componente del cliente.
-- El paquete `ai` (Vercel AI SDK) solo para el Paso 3.
+- Los paquetes `ai`, `@ai-sdk/react` y `@ai-sdk/openai` (Vercel AI SDK) solo para el Paso 3. La versión 7 del SDK requiere Node.js 22 o superior.
 
 ## Cómo funciona el streaming de LLMs
 
@@ -74,7 +74,7 @@ El endpoint recibe los `messages` por POST, pide la respuesta al modelo en modo 
 
 ### Con OpenAI
 
-Este Route Handler recorre el stream de OpenAI y envía cada fragmento de texto como un evento. Al terminar, envía `data: [DONE]` y cierra el stream.
+Este Route Handler usa la Responses API de OpenAI, la que recomienda la documentación para proyectos nuevos. Recorre el stream y envía cada `response.output_text.delta` como un evento. Al terminar, envía `data: [DONE]` y cierra el stream.
 
 ```typescript
 // app/api/chat/route.ts
@@ -85,9 +85,9 @@ const openai = new OpenAI();
 export async function POST(req: Request) {
   const { messages } = await req.json();
 
-  const stream = await openai.chat.completions.create({
-    model: 'gpt-4o',
-    messages,
+  const stream = await openai.responses.create({
+    model: 'gpt-6.2-astra',
+    input: messages,
     stream: true,
   });
 
@@ -96,12 +96,11 @@ export async function POST(req: Request) {
     async start(controller) {
       const encoder = new TextEncoder();
       
-      for await (const chunk of stream) {
-        const text = chunk.choices[0]?.delta?.content ?? '';
-        if (text) {
+      for await (const event of stream) {
+        if (event.type === 'response.output_text.delta') {
           // Formato SSE: "data: {json}\n\n"
           controller.enqueue(
-            encoder.encode(`data: ${JSON.stringify({ text })}\n\n`)
+            encoder.encode(`data: ${JSON.stringify({ text: event.delta })}\n\n`)
           );
         }
       }
@@ -135,7 +134,7 @@ export async function POST(req: Request) {
   const { messages } = await req.json();
 
   const stream = anthropic.messages.stream({
-    model: 'claude-3-5-sonnet-20241022',
+    model: 'claude-sonnet-5-5',
     max_tokens: 2048,
     messages,
   });
@@ -173,7 +172,7 @@ export async function POST(req: Request) {
 
 ## Paso 2: Consumir el stream en React
 
-La función `sendMessage` hace un POST a `/api/chat` y lee el cuerpo con `getReader()`. Decodifica cada trozo, lo separa por líneas y, por cada línea `data: ` que no sea `[DONE]`, añade `data.text` al estado con `setResponse`. Mientras no llega texto, la interfaz muestra "Conectando...".
+La función `sendMessage` hace un POST a `/api/chat` y lee el cuerpo con `getReader()`. Un evento SSE puede llegar partido entre dos trozos, así que acumula lo decodificado en un `buffer` y procesa solo los eventos completos, separados por una línea en blanco. Por cada evento `data: ` que no sea `[DONE]`, añade `data.text` al estado con `setResponse`. Mientras no llega texto, la interfaz muestra "Conectando...".
 
 ```typescript
 // components/Chat.tsx
@@ -197,17 +196,20 @@ export function Chat() {
 
     const reader = res.body!.getReader();
     const decoder = new TextDecoder();
+    let buffer = '';
 
     while (true) {
       const { done, value } = await reader.read();
       if (done) break;
 
-      const chunk = decoder.decode(value);
-      const lines = chunk.split('\n');
+      // Acumula: un evento puede llegar partido entre dos trozos
+      buffer += decoder.decode(value, { stream: true });
+      const events = buffer.split('\n\n');
+      buffer = events.pop() ?? '';
 
-      for (const line of lines) {
-        if (line.startsWith('data: ') && line !== 'data: [DONE]') {
-          const data = JSON.parse(line.slice(6));
+      for (const event of events) {
+        if (event.startsWith('data: ') && event !== 'data: [DONE]') {
+          const data = JSON.parse(event.slice(6));
           setResponse(prev => prev + data.text);
         }
       }
@@ -229,32 +231,74 @@ export function Chat() {
 
 ## Paso 3: Simplificarlo con el Vercel AI SDK
 
-Si no quieres manejar el stream a mano, el hook `useChat` entrega la lista de mensajes, el valor del input, los manejadores del formulario y `isLoading`. Solo le indicas el endpoint con `api: '/api/chat'`.
+Si no quieres manejar el stream a mano, el hook `useChat` (del paquete `@ai-sdk/react`) entrega la lista de mensajes, `sendMessage` y el `status`. Tú gestionas el texto del input. `useChat` espera el protocolo de stream del SDK, no el SSE casero de los pasos anteriores, así que el endpoint pasa a ser este, que sustituye al del Paso 1.
 
 ```typescript
-// Con useChat del Vercel AI SDK
-import { useChat } from 'ai/react';
+// app/api/chat/route.ts (reemplaza al del Paso 1)
+import { openai } from '@ai-sdk/openai';
+import {
+  convertToModelMessages,
+  createUIMessageStreamResponse,
+  streamText,
+  toUIMessageStream,
+  type UIMessage,
+} from 'ai';
+
+export async function POST(req: Request) {
+  const { messages }: { messages: UIMessage[] } = await req.json();
+
+  const result = streamText({
+    model: openai('gpt-6.2-astra'),
+    messages: await convertToModelMessages(messages),
+  });
+
+  return createUIMessageStreamResponse({
+    stream: toUIMessageStream({ stream: result.stream }),
+  });
+}
+```
+
+El cliente usa `useChat` con `DefaultChatTransport` apuntando a `/api/chat`. Cada mensaje trae sus `parts`, y el texto está en las de tipo `text`.
+
+```typescript
+// components/Chat.tsx, con useChat del Vercel AI SDK
+'use client';
+
+import { useChat } from '@ai-sdk/react';
+import { DefaultChatTransport } from 'ai';
+import { useState } from 'react';
 
 export function Chat() {
-  const { messages, input, handleInputChange, handleSubmit, isLoading } = useChat({
-    api: '/api/chat',
+  const [input, setInput] = useState('');
+  const { messages, sendMessage, status } = useChat({
+    transport: new DefaultChatTransport({ api: '/api/chat' }),
   });
 
   return (
     <div>
       {messages.map(m => (
-        <div key={m.id}>{m.content}</div>
+        <div key={m.id}>
+          {m.parts.map((part, i) =>
+            part.type === 'text' ? <span key={i}>{part.text}</span> : null,
+          )}
+        </div>
       ))}
-      <form onSubmit={handleSubmit}>
-        <input value={input} onChange={handleInputChange} />
-        <button type="submit" disabled={isLoading}>Enviar</button>
+      <form
+        onSubmit={e => {
+          e.preventDefault();
+          sendMessage({ text: input });
+          setInput('');
+        }}
+      >
+        <input value={input} onChange={e => setInput(e.target.value)} />
+        <button type="submit" disabled={status !== 'ready'}>Enviar</button>
       </form>
     </div>
   );
 }
 ```
 
-El Vercel AI SDK maneja el protocolo SSE, el estado y los errores de reconexión automáticamente.
+El Vercel AI SDK maneja el protocolo del stream y el estado de los mensajes por ti.
 
 ## Qué sigue
 
@@ -264,7 +308,9 @@ El Vercel AI SDK maneja el protocolo SSE, el estado y los errores de reconexión
 
 ## Fuentes
 
-- Documentación de OpenAI Streaming.
-- Anthropic Streaming.
-- Vercel AI SDK.
-- MDN Web Docs sobre Server-Sent Events.
+- [Documentación de OpenAI Streaming](https://developers.openai.com/api/docs/guides/streaming-responses).
+- [Migrar a la Responses API](https://developers.openai.com/api/docs/guides/migrate-to-responses).
+- [Anthropic Streaming](https://platform.claude.com/docs/en/build-with-claude/streaming).
+- [Vercel AI SDK: Next.js App Router](https://ai-sdk.dev/docs/getting-started/nextjs-app-router).
+- [Guía de migración a AI SDK 7](https://ai-sdk.dev/docs/migration-guides/migration-guide-7-0).
+- [MDN Web Docs sobre Server-Sent Events](https://developer.mozilla.org/en-US/docs/Web/API/Server-sent_events/Using_server-sent_events).

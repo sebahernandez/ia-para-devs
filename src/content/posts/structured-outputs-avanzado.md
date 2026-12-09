@@ -27,7 +27,7 @@ En esta guía vas a cubrir esos casos con cinco patrones en Python: validación 
 
 ## Qué necesitas
 
-- Python con los paquetes `pydantic`, `anthropic` y `openai`. El modo estricto del Paso 4 usa `openai`.
+- Python con los paquetes `pydantic[email]` (el extra `email` instala `email-validator`, que necesita `EmailStr`), `anthropic` y `openai`. El modo estricto del Paso 4 usa `openai`.
 - Una API key de Anthropic y otra de OpenAI, configuradas para sus clientes. Mantenlas fuera del repositorio.
 - Conocer Pydantic, `async/await` y expresiones regulares básicas.
 - Un conjunto de textos propio (emails, pedidos, reseñas) sobre el que extraer datos.
@@ -64,7 +64,7 @@ En esta guía vas a cubrir esos casos con cinco patrones en Python: validación 
 
 ## Paso 1: Extraer con Pydantic y validación de dominio
 
-`ContactInfo` declara casi todos los campos como opcionales y su validador `validate_phone` descarta los teléfonos con menos de 9 dígitos. `EmailAnalysis` anida `ContactInfo` como remitente. `analyze_email` pide el JSON en el prompt, lo carga con `json.loads` y lo valida construyendo `EmailAnalysis`.
+`ContactInfo` declara casi todos los campos como opcionales y su validador `validate_phone` descarta los teléfonos con menos de 9 dígitos. `EmailAnalysis` anida `ContactInfo` como remitente. `analyze_email` pide el JSON en el prompt, lo carga con `json.loads` y lo valida construyendo `EmailAnalysis`. `texto_de` devuelve el bloque de texto de la respuesta: Claude Haiku 5.5 puede abrirla con bloques `thinking`, así que no se lee `content[0]` por posición. Los pasos 2, 3 y 5 reutilizan estas definiciones.
 
 ```python
 from pydantic import BaseModel, field_validator, EmailStr
@@ -72,6 +72,10 @@ from anthropic import Anthropic
 import json
 
 client = Anthropic()
+
+def texto_de(response) -> str:
+    # La respuesta puede empezar por bloques "thinking": busca el de texto
+    return next(b.text for b in response.content if b.type == "text")
 
 class ContactInfo(BaseModel):
     nombre: str
@@ -99,8 +103,9 @@ class EmailAnalysis(BaseModel):
     
 def analyze_email(email_text: str) -> EmailAnalysis:
     response = client.messages.create(
-        model="claude-haiku-4-5-20251001",
+        model="claude-haiku-5-5",
         max_tokens=1024,
+        output_config={"effort": "low"},
         messages=[{
             "role": "user",
             "content": f"""Analiza este email y extrae la información en JSON.
@@ -128,9 +133,15 @@ Usa null para campos que no están disponibles."""
     )
     
     # Parsear y validar con Pydantic
-    data = json.loads(response.content[0].text)
+    data = json.loads(texto_de(response))
     return EmailAnalysis(**data)
 ```
+
+<aside class="callout" data-type="warning">
+
+**Cuidado:** Claude Haiku 5.5 razona por defecto, y ese razonamiento cuenta para `max_tokens`. Por eso las llamadas llevan `output_config={"effort": "low"}`: deja más margen para el JSON.
+
+</aside>
 
 <aside class="callout" data-type="tip">
 
@@ -158,8 +169,9 @@ class PedidoExtraido(BaseModel):
 
 def extract_order(text: str) -> PedidoExtraido:
     response = client.messages.create(
-        model="claude-haiku-4-5-20251001",
+        model="claude-haiku-5-5",
         max_tokens=2048,
+        output_config={"effort": "low"},
         messages=[{
             "role": "user",
             "content": f"""Extrae todos los datos del pedido de este texto.
@@ -180,7 +192,7 @@ JSON con estructura:
         }]
     )
     
-    data = json.loads(response.content[0].text)
+    data = json.loads(texto_de(response))
     return PedidoExtraido(**data)
 ```
 
@@ -214,8 +226,9 @@ def safe_extract(text: str, schema: Type[T], max_retries: int = 2) -> T | None:
 
 def fix_json_with_llm(broken_text: str, error: str) -> str:
     response = client.messages.create(
-        model="claude-haiku-4-5-20251001",
+        model="claude-haiku-5-5",
         max_tokens=512,
+        output_config={"effort": "low"},
         messages=[{
             "role": "user",
             "content": f"""El siguiente texto contiene JSON inválido. Error: {error}
@@ -226,7 +239,7 @@ Texto:
 Devuelve SOLO el JSON corregido y válido, sin explicaciones."""
         }]
     )
-    return response.content[0].text
+    return texto_de(response)
 ```
 
 <aside class="callout" data-type="warning">
@@ -237,7 +250,7 @@ Devuelve SOLO el JSON corregido y válido, sin explicaciones."""
 
 ## Paso 4: Usar el modo estricto de OpenAI
 
-OpenAI ofrece structured outputs en modo estricto que garantiza que el output coincide con el schema. Aquí `classify_review` pasa la clase Pydantic como `response_format` y lee el resultado ya validado en `message.parsed`.
+OpenAI ofrece structured outputs en modo estricto que garantiza que el output coincide con el schema. Aquí `classify_review` pasa la clase Pydantic como `text_format` a `client.responses.parse`, la API que usa la guía oficial, y lee el resultado ya validado en `output_parsed`.
 
 ```python
 from openai import OpenAI
@@ -253,15 +266,15 @@ class CalificacionResena(BaseModel):
     resumen: str
 
 def classify_review(review: str) -> CalificacionResena:
-    completion = openai_client.beta.chat.completions.parse(
-        model="gpt-4o-mini",
-        messages=[
+    response = openai_client.responses.parse(
+        model="gpt-6-luna",
+        input=[
             {"role": "system", "content": "Analiza reseñas de productos y extrae información estructurada."},
             {"role": "user", "content": review}
         ],
-        response_format=CalificacionResena,
+        text_format=CalificacionResena,
     )
-    return completion.choices[0].message.parsed
+    return response.output_parsed
 ```
 
 El modo estricto de OpenAI garantiza JSON válido que cumple el schema. El tradeoff: el schema debe ser más simple (no todos los tipos de Pydantic están soportados).
@@ -282,21 +295,28 @@ async def extract_batch(texts: list[str], schema: Type[T]) -> list[T | None]:
     async def extract_one(text: str) -> T | None:
         async with semaphore:
             response = await async_client.messages.create(
-                model="claude-haiku-4-5-20251001",
+                model="claude-haiku-5-5",
                 max_tokens=1024,
+                output_config={"effort": "low"},
                 messages=[{"role": "user", "content": f"Extrae en JSON: {text}"}]
             )
-            return safe_extract(response.content[0].text, schema)
+            return safe_extract(texto_de(response), schema)
     
     return await asyncio.gather(*[extract_one(text) for text in texts])
 
-# Uso
+# Uso: aquí `documentos` y `MiSchema` son de ejemplo; sustitúyelos por los tuyos
+documentos = [
+    "Pedido A1: 2 teclados a 45,50 EUR cada uno. Total: 91 EUR.",
+    "Pedido A2: 1 ratón a 20 EUR. Total: 20 EUR.",
+]
+MiSchema = PedidoExtraido
+
 results = asyncio.run(extract_batch(documentos, MiSchema))
 exitosos = [r for r in results if r is not None]
 print(f"Extraídos: {len(exitosos)}/{len(documentos)}")
 ```
 
-En el uso final, `documentos` es tu lista de textos y `MiSchema` es uno de tus modelos Pydantic. El código no los define: tienes que aportarlos tú. Prueba primero con pocos textos antes de lanzar el lote completo.
+Este bloque reutiliza `BaseModel`, `Type`, `T`, `safe_extract` y `texto_de` de los pasos anteriores. En el uso final, `documentos` es tu lista de textos y `MiSchema` es uno de tus modelos Pydantic (aquí `PedidoExtraido`, del Paso 2). Prueba primero con pocos textos antes de lanzar el lote completo.
 
 *Patrones validados en pipelines de extracción de datos en producción procesando miles de documentos diarios.*
 
@@ -305,3 +325,10 @@ En el uso final, `documentos` es tu lista de textos y `MiSchema` es uno de tus m
 - Repasa lo básico del modo estricto en [Structured Outputs de OpenAI](/blog/openai-structured-outputs/).
 - Entiende qué garantiza un schema y dónde sigue fallando en [structured outputs y JSON Schema](/blog/structured-outputs-json-schema/).
 - Combina la extracción con [tool use en Claude](/blog/llamar-herramientas-claude/) para que el modelo llame funciones tuyas.
+
+## Fuentes
+
+- [Structured Outputs de OpenAI](https://developers.openai.com/api/docs/guides/structured-outputs).
+- [Migrar a la Responses API](https://developers.openai.com/api/docs/guides/migrate-to-responses).
+- [Thinking en la API de Claude](https://platform.claude.com/docs/en/build-with-claude/thinking).
+- [Modelos de Claude](https://platform.claude.com/docs/en/about-claude/models/overview).

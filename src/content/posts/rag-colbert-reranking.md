@@ -25,11 +25,11 @@ En esta guía vas a añadir reranking con ColBERT a tu pipeline de tres formas: 
 - **Qué resuelve:** la búsqueda vectorial por similitud de coseno es eficiente pero imprecisa. El reranking reordena los candidatos según su relevancia real para la query.
 - **Cómo funciona ColBERT:** guarda embeddings por token y calcula la relevancia con MaxSim.
 - **Resultado:** en las evaluaciones del post, vectorial más ColBERT sube NDCG@5 de 0.61 a 0.79.
-- **Coste:** añade latencia. Con GPU modest, 50 candidatos tardan 50-200ms.
+- **Coste:** añade latencia. Con una GPU modesta, 50 candidatos tardan 50-200ms.
 
 ## Qué necesitas
 
-- Python con `ragatouille`, que importan los Pasos 1 y 2, y con `cohere` para el Paso 3.
+- Python con `ragatouille`, que importan los Pasos 1 y 2, y con `cohere` para el Paso 3. RAGatouille no se actualiza desde mayo de 2025 y su última versión (0.0.9.post2) falla al importarse con LangChain 1.x. Instálalo así: `pip install ragatouille "langchain<1" psutil cohere`.
 - Una API key de Cohere, solo para el Paso 3.
 - Un pipeline con búsqueda vectorial. En los Pasos 2 y 4, `vector_search`, `bm25_search`, `reciprocal_rank_fusion`, `colbert_rerank` y `llm` son marcadores de tus propias funciones.
 - Saber qué son los embeddings y la búsqueda vectorial. Si no, empieza por [búsqueda vectorial con pgvector](/blog/vector-search-pgvector/).
@@ -72,7 +72,7 @@ Esto lo hace más preciso que embeddings de documento completo y más rápido qu
 
 ## Paso 1: Indexar y buscar con RAGatouille
 
-RAGatouille es la opción más fácil. Cargas el modelo preentrenado `colbert-ir/colbertv2.0`, indexas una lista de documentos y buscas con reranking incluido. Aquí los documentos son textos de ejemplo; usa los tuyos.
+RAGatouille es la opción más fácil. Cargas el modelo preentrenado `colbert-ir/colbertv2.0`, indexas una lista de documentos y buscas con reranking incluido. Aquí los documentos son textos de ejemplo; usa los tuyos. Si lo ejecutas como script, ponlo dentro de `if __name__ == "__main__":`, como pide el README de RAGatouille.
 
 ```python
 from ragatouille import RAGPretrainedModel
@@ -100,7 +100,7 @@ resultados = RAG.search(query="¿Cómo funciona la atención multi-cabeza?", k=5
 
 ## Paso 2: Reordenar los resultados de tu búsqueda actual
 
-Si ya tienes un pipeline de búsqueda vectorial, puedes añadir ColBERT solo para el reranking. La función `rerank_results` puntúa cada candidato con `reranker.rerank`, los ordena de mayor a menor score y devuelve los `top_k`.
+Si ya tienes un pipeline de búsqueda vectorial, puedes añadir ColBERT solo para el reranking. La función `rerank_results` llama a `reranker.rerank`, que devuelve los `top_k` mejores candidatos como diccionarios con `content`, `score` y `rank`, ya ordenados de mayor a menor score. La función se queda con el texto de cada uno.
 
 Debajo se ve el uso en el pipeline: una búsqueda vectorial rápida trae 50 candidatos, el reranking deja los 5 finales y el LLM responde con ese contexto.
 
@@ -110,10 +110,9 @@ from ragatouille import RAGPretrainedModel
 reranker = RAGPretrainedModel.from_pretrained("colbert-ir/colbertv2.0")
 
 def rerank_results(query: str, candidates: list[str], top_k: int = 5) -> list[str]:
-    scores = reranker.rerank(query=query, documents=candidates)
-    # Ordenar por score y devolver top_k
-    sorted_docs = sorted(zip(candidates, scores), key=lambda x: x[1], reverse=True)
-    return [doc for doc, _ in sorted_docs[:top_k]]
+    # rerank devuelve los top_k ya ordenados: [{"content", "score", "rank"}, ...]
+    results = reranker.rerank(query=query, documents=candidates, k=top_k)
+    return [r["content"] for r in results]
 
 # En tu pipeline:
 # 1. Búsqueda vectorial rápida: top-50 candidatos
@@ -133,12 +132,12 @@ Si no quieres gestionar el modelo localmente, Cohere ofrece un servicio de reran
 ```python
 import cohere
 
-co = cohere.Client("TU_API_KEY")
+co = cohere.ClientV2("TU_API_KEY")
 
 response = co.rerank(
     query="tu query aquí",
     documents=candidatos,
-    model="rerank-multilingual-v3.0",  # soporte en español
+    model="rerank-v5.0-pro",  # multilingüe, incluye español
     top_n=5,
 )
 
@@ -147,7 +146,7 @@ resultados_reranked = [candidatos[r.index] for r in response.results]
 
 <aside class="callout" data-type="warning">
 
-**Cuidado:** reemplaza `TU_API_KEY` por tu clave, pero no la escribas en el código que subes al repositorio. El modelo `rerank-multilingual-v3.0` indica en el comentario que da soporte en español.
+**Cuidado:** reemplaza `TU_API_KEY` por tu clave, pero no la escribas en el código que subes al repositorio. El modelo `rerank-v5.0-pro` es multilingüe e incluye el español entre sus idiomas principales.
 
 </aside>
 
@@ -188,7 +187,7 @@ El reranking con ColBERT añade más valor que el híbrido vectorial+BM25 solo.
 
 <aside class="callout" data-type="warning">
 
-**Cuidado:** ColBERT añade latencia. En un servidor con GPU modest, reranking sobre 50 candidatos toma 50-200ms. En CPU, puede subir a 500ms-1s.
+**Cuidado:** ColBERT añade latencia. En un servidor con una GPU modesta, reranking sobre 50 candidatos toma 50-200ms. En CPU, puede subir a 500ms-1s.
 
 </aside>
 
@@ -207,3 +206,5 @@ Para aplicaciones interactivas donde la latencia importa, considera:
 ## Fuentes
 
 - ColBERT v2: "ColBERTv2: Effective and Efficient Retrieval via Lightweight Late Interaction" (Santhanam et al., 2022).
+- [RAGatouille](https://github.com/AnswerDotAI/RAGatouille), repositorio y README.
+- [Modelos de Cohere](https://docs.cohere.com/docs/models) y [guía de reranking](https://docs.cohere.com/docs/reranking-quickstart).

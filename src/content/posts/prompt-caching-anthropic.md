@@ -14,7 +14,7 @@ tags:
 author: slagosdev
 ---
 
-El prompt caching de Anthropic resuelve un problema concreto: si tienes un system prompt largo o un documento de referencia que envías en cada llamada, estás pagando por tokenizar ese contexto en cada request. Con caching, lo tokenizas una vez y las llamadas posteriores cuestan 90% menos para esa parte.
+El prompt caching de Anthropic resuelve un problema concreto: si tienes un system prompt largo o un documento de referencia que envías en cada llamada, estás pagando por tokenizar ese contexto en cada request. Con caching, lo tokenizas una vez y las llamadas posteriores cuestan hasta un 95% menos para esa parte con `claude-sonnet-5-5`.
 
 En esta guía vas a cachear un system prompt, un documento de referencia y las definiciones de herramientas, y a comprobar que la caché funcionó.
 
@@ -22,25 +22,26 @@ En esta guía vas a cachear un system prompt, un documento de referencia y las d
 
 - **Qué resuelve:** dejas de pagar por tokenizar el mismo contexto largo en cada llamada.
 - **Cómo:** marcas un fragmento con `cache_control: { type: "ephemeral" }`. Se guarda durante 5 minutos (renovable).
-- **Precio:** las lecturas de caché cuestan $0.30 por millón de tokens en lugar de $3. La primera llamada cuesta $3.75.
-- **Cuándo:** system prompts de más de 1.000 tokens que se usan con frecuencia.
+- **Precio:** con `claude-sonnet-5-5`, las lecturas de caché cuestan $0.10 por millón de tokens en lugar de $2. La primera llamada, que escribe la caché, cuesta $2.50 (a diciembre de 2026).
+- **Cuándo:** contexto de al menos 512 tokens (el mínimo en Sonnet 5.5) que se reutiliza con frecuencia.
 
 ## Qué necesitas
 
 - TypeScript con el paquete `@anthropic-ai/sdk` y una API key de Anthropic. Si es tu primera vez, empieza por [primeros pasos con la API de Anthropic](/blog/primeros-pasos-anthropic-api/).
 - Un contexto largo y estable: un system prompt, un documento de referencia o definiciones de herramientas.
-- Para el Paso 2, un archivo `especificacion.md` y `fs` importado en tu código.
+- Para el Paso 2, un archivo `especificacion.md` junto a tu script.
+- Los pasos 2 a 4 reutilizan el `client` y el `SYSTEM_PROMPT` del Paso 1.
 
 ## Cómo funciona
 
-Marcas un fragmento del prompt con `cache_control: { type: "ephemeral" }`. En la primera llamada, Anthropic tokeniza ese fragmento y lo guarda en caché durante 5 minutos (renovable). En las llamadas siguientes dentro de esa ventana, cobran $0.30 por millón de tokens en lugar de $3.
+Marcas un fragmento del prompt con `cache_control: { type: "ephemeral" }`. En la primera llamada, Anthropic tokeniza ese fragmento y lo guarda en caché durante 5 minutos (renovable). En las llamadas siguientes dentro de esa ventana, cobran $0.10 por millón de tokens en lugar de $2 (precios de `claude-sonnet-5-5` a diciembre de 2026, según la [página de precios](https://platform.claude.com/docs/en/about-claude/pricing)).
 
-La primera llamada (cache miss) cuesta $3.75 por millón de tokens de entrada, un poco más que el precio estándar. Pero si haces varias llamadas en 5 minutos con el mismo contexto, el ahorro es inmediato.
+La primera llamada (cache miss) cuesta $2.50 por millón de tokens de entrada, un poco más que el precio estándar. Pero si haces varias llamadas en 5 minutos con el mismo contexto, el ahorro es inmediato: según la documentación, la escritura de 5 minutos se amortiza con una sola lectura.
 
 <figure>
 <svg viewBox="0 0 480 334" width="100%" role="img" aria-labelledby="pc-title pc-desc" style="max-width:480px;font-family:inherit">
 <title id="pc-title">Cómo funciona el prompt caching</title>
-<desc id="pc-desc">Flujo de cuatro pasos de arriba abajo. Marcas un fragmento del prompt con cache_control de tipo ephemeral. En la primera llamada, un cache miss, Anthropic lo tokeniza y lo guarda por 5 minutos renovables a 3,75 dólares por millón de tokens de entrada. En las llamadas siguientes de esa ventana se cobran 0,30 dólares por millón en lugar de 3.</desc>
+<desc id="pc-desc">Flujo de cuatro pasos de arriba abajo. Marcas un fragmento del prompt con cache_control de tipo ephemeral. En la primera llamada, un cache miss, Anthropic lo tokeniza y lo guarda por 5 minutos renovables a 2,50 dólares por millón de tokens de entrada. En las llamadas siguientes de esa ventana se cobran 0,10 dólares por millón en lugar de 2, con claude-sonnet-5-5.</desc>
 <defs><marker id="pc-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
 <rect x="60" y="10" width="360" height="56" rx="8" fill="none" stroke="currentColor" stroke-opacity="0.5"/>
 <text x="240" y="33" text-anchor="middle" font-size="16" font-weight="700" fill="currentColor">1. Marcas el fragmento</text>
@@ -48,7 +49,7 @@ La primera llamada (cache miss) cuesta $3.75 por millón de tokens de entrada, u
 <line x1="240" y1="66" x2="240" y2="93" stroke="currentColor" stroke-width="1.5" marker-end="url(#pc-arrow)"/>
 <rect x="60" y="96" width="360" height="56" rx="8" style="fill:rgb(var(--tutorial-accent, 0 151 167) / 0.14);stroke:rgb(var(--tutorial-accent, 0 151 167))"/>
 <text x="240" y="119" text-anchor="middle" font-size="16" font-weight="700" fill="currentColor">2. Primera llamada</text>
-<text x="240" y="139" text-anchor="middle" font-size="14" fill="currentColor" opacity="0.8">cache miss: $3.75 por millón</text>
+<text x="240" y="139" text-anchor="middle" font-size="14" fill="currentColor" opacity="0.8">cache miss: $2.50 por millón</text>
 <line x1="240" y1="152" x2="240" y2="179" stroke="currentColor" stroke-width="1.5" marker-end="url(#pc-arrow)"/>
 <rect x="60" y="182" width="360" height="56" rx="8" fill="none" stroke="currentColor" stroke-opacity="0.5"/>
 <text x="240" y="205" text-anchor="middle" font-size="16" font-weight="700" fill="currentColor">3. Caché activa</text>
@@ -56,7 +57,7 @@ La primera llamada (cache miss) cuesta $3.75 por millón de tokens de entrada, u
 <line x1="240" y1="238" x2="240" y2="265" stroke="currentColor" stroke-width="1.5" marker-end="url(#pc-arrow)"/>
 <rect x="60" y="268" width="360" height="56" rx="8" fill="none" stroke="currentColor" stroke-opacity="0.5"/>
 <text x="240" y="291" text-anchor="middle" font-size="16" font-weight="700" fill="currentColor">4. Llamadas siguientes</text>
-<text x="240" y="311" text-anchor="middle" font-size="14" fill="currentColor" opacity="0.8">$0.30 por millón en lugar de $3</text>
+<text x="240" y="311" text-anchor="middle" font-size="14" fill="currentColor" opacity="0.8">$0.10 por millón en lugar de $2</text>
 </svg>
 <figcaption><small>Qué ocurre con el fragmento marcado en cada llamada. Elaboración propia.</small></figcaption>
 </figure>
@@ -83,7 +84,7 @@ const SYSTEM_PROMPT = `
 `;
 
 const response = await client.messages.create({
-  model: 'claude-3-5-sonnet-20241022',
+  model: 'claude-sonnet-5-5',
   max_tokens: 1024,
   system: [
     {
@@ -106,13 +107,15 @@ const response = await client.messages.create({
 
 ## Paso 2: Cachear documentos de referencia en el prompt de usuario
 
-Aquí el documento se lee de un archivo y se incluye en el mensaje del usuario como un bloque `text` con `cache_control`. La pregunta va en un segundo bloque, sin `cache_control`, de modo que solo se cachea el documento. El fragmento supone que `fs` ya está importado.
+Aquí el documento se lee de un archivo y se incluye en el mensaje del usuario como un bloque `text` con `cache_control`. La pregunta va en un segundo bloque, sin `cache_control`, de modo que solo se cachea el documento. El fragmento importa `fs` y reutiliza el `client` del Paso 1.
 
 ```typescript
+import fs from 'node:fs/promises';
+
 const documentoEspecificacion = await fs.readFile('especificacion.md', 'utf-8');
 
 const response = await client.messages.create({
-  model: 'claude-3-5-sonnet-20241022',
+  model: 'claude-sonnet-5-5',
   max_tokens: 2048,
   messages: [
     {
@@ -135,58 +138,77 @@ const response = await client.messages.create({
 
 ## Paso 3: Cachear definiciones de herramientas
 
-Si usas muchas herramientas con definiciones largas, marca solo la última con `cache_control`. Según el comentario del código, eso cachea todo el bloque. El `map` añade la marca únicamente cuando `i` es el último índice.
+Si usas muchas herramientas con definiciones largas, marca solo la última con `cache_control`. Según el comentario del código, eso cachea todo el bloque. El `map` añade la marca únicamente cuando `i` es el último índice. El tipo `Anthropic.Tool[]` de la constante final evita que TypeScript ensanche `'ephemeral'` a `string`.
 
 ```typescript
-const tools = [
+const tools: Anthropic.Tool[] = [
   {
     name: 'consultar_base_datos',
     description: 'Ejecuta consultas SQL...',
-    input_schema: { /* schema largo */ },
-  },
+    input_schema: {
+      type: 'object',
+      properties: {
+        consulta: { type: 'string', description: 'Consulta SQL de solo lectura' }
+      },
+      required: ['consulta']
+    }
+  }
   // ... más herramientas
 ];
 
+const toolsCacheadas: Anthropic.Tool[] = tools.map((tool, i) =>
+  // Marcar el último tool para cachear todo el bloque
+  i === tools.length - 1 ? { ...tool, cache_control: { type: 'ephemeral' } } : tool
+);
+
 const response = await client.messages.create({
-  model: 'claude-3-5-sonnet-20241022',
+  model: 'claude-sonnet-5-5',
   max_tokens: 1024,
-  tools: tools.map((tool, i) => ({
-    ...tool,
-    // Marcar el último tool para cachear todo el bloque
-    ...(i === tools.length - 1 ? { cache_control: { type: 'ephemeral' } } : {})
-  })),
+  tools: toolsCacheadas,
   messages: [{ role: 'user', content: 'Lista los usuarios activos' }]
 });
 ```
 
 ## Paso 4: Verificar si el cache funcionó
 
-El objeto `usage` de la respuesta incluye tokens de entrada, de creación de caché y de lectura de caché. Imprímelos tras cada llamada. El `{ ... }` del ejemplo representa los parámetros de una llamada como las anteriores.
+El objeto `usage` de la respuesta incluye tokens de entrada, de creación de caché y de lectura de caché. La función `preguntar` repite la llamada del Paso 1 e imprime esos tres campos. Ejecútala dos veces seguidas, dentro de los 5 minutos de vida de la caché.
 
 ```typescript
-const response = await client.messages.create({ ... });
+async function preguntar() {
+  const response = await client.messages.create({
+    model: 'claude-sonnet-5-5',
+    max_tokens: 1024,
+    system: [
+      { type: 'text', text: SYSTEM_PROMPT, cache_control: { type: 'ephemeral' } }
+    ],
+    messages: [
+      { role: 'user', content: '¿Cómo creo un hook para fetch de datos?' }
+    ]
+  });
 
-console.log({
-  input_tokens: response.usage.input_tokens,
-  cache_creation_tokens: response.usage.cache_creation_input_tokens,
-  cache_read_tokens: response.usage.cache_read_input_tokens,
-});
+  console.log({
+    input_tokens: response.usage.input_tokens,
+    cache_creation_tokens: response.usage.cache_creation_input_tokens,
+    cache_read_tokens: response.usage.cache_read_input_tokens,
+  });
+}
 
-// Si cache_read_tokens > 0, el cache funcionó
+await preguntar(); // escribe en caché: cache_creation_tokens > 0
+await preguntar(); // lee de caché: cache_read_tokens > 0
 ```
 
-Si `cache_read_tokens` es mayor que 0, el cache funcionó.
+Si `cache_read_tokens` es mayor que 0, el cache funcionó. Para que la primera llamada escriba en caché, el contenido marcado tiene que superar el mínimo del modelo (ver más abajo).
 
 ## Cuándo vale la pena implementarlo
 
-- System prompts de más de 1.000 tokens que se usan frecuentemente
+- Contexto de más de 512 tokens (el mínimo con `claude-sonnet-5-5`) que se usa frecuentemente
 - Documentos de referencia que se incluyen en múltiples llamadas
 - Conversaciones con contexto fijo largo que se reutiliza
 - Definiciones de herramientas extensas
 
 <aside class="callout" data-type="warning">
 
-**Cuidado:** con menos de 1.000 tokens el ahorro es mínimo. Para llamadas únicas también.
+**Cuidado:** con menos de 512 tokens en `claude-sonnet-5-5` la caché no se aplica y no recibes ningún error: solo ves `cache_creation_input_tokens: 0`. El mínimo depende del modelo, así que consúltalo en la [documentación de prompt caching](https://platform.claude.com/docs/en/build-with-claude/prompt-caching). Para llamadas únicas tampoco compensa.
 
 </aside>
 
@@ -198,5 +220,5 @@ Si `cache_read_tokens` es mayor que 0, el cache funcionó.
 
 ## Fuentes
 
-- Documentación oficial de Prompt Caching de Anthropic.
-- Guía de optimización de costes.
+- [Prompt caching](https://platform.claude.com/docs/en/build-with-claude/prompt-caching) (consultada en diciembre de 2026).
+- [Precios](https://platform.claude.com/docs/en/about-claude/pricing).

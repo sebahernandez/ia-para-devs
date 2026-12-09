@@ -32,10 +32,10 @@ En esta guía vas a cargar PDFs, generar embeddings, indexarlos en Chroma y cons
 - Los paquetes del comando de instalación de abajo.
 - Para la variante de producción, un Qdrant accesible en `http://localhost:6333`.
 
-Instala los paquetes con un solo comando:
+Instala los paquetes con un solo comando. `langchain-classic` contiene `RetrievalQA`, que ya no vive en `langchain`:
 
 ```bash
-pip install langchain langchain-openai langchain-community chromadb pypdf
+pip install langchain-openai langchain-community langchain-chroma langchain-text-splitters langchain-classic pypdf
 ```
 
 <figure>
@@ -67,7 +67,7 @@ El código carga todos los PDFs de `./documentos` con `DirectoryLoader` y `PyPDF
 
 ```python
 from langchain_community.document_loaders import PyPDFLoader, DirectoryLoader
-from langchain.text_splitter import RecursiveCharacterTextSplitter
+from langchain_text_splitters import RecursiveCharacterTextSplitter
 
 # Cargar PDFs de un directorio
 loader = DirectoryLoader('./documentos', glob="**/*.pdf", loader_cls=PyPDFLoader)
@@ -98,7 +98,7 @@ Cada chunk se convierte en un embedding con `text-embedding-3-small` y se guarda
 
 ```python
 from langchain_openai import OpenAIEmbeddings
-from langchain_community.vectorstores import Chroma
+from langchain_chroma import Chroma
 
 embeddings = OpenAIEmbeddings(model="text-embedding-3-small")
 
@@ -134,14 +134,14 @@ retriever = vectorstore.as_retriever(
 
 ## Paso 4: Armar la cadena RAG completa
 
-La cadena une el LLM, el retriever y un prompt propio. El prompt pide responder con el contexto y decir explícitamente que no hay información si la respuesta no aparece en él. Con `temperature=0` la respuesta es lo más estable posible, y `return_source_documents=True` devuelve los documentos usados.
+La cadena une el LLM, el retriever y un prompt propio. El prompt pide responder con el contexto y decir explícitamente que no hay información si la respuesta no aparece en él. El modelo es `gpt-6-luna`, el reemplazo que OpenAI recomienda para `gpt-4o`. Con `return_source_documents=True` la cadena devuelve los documentos usados.
 
 ```python
 from langchain_openai import ChatOpenAI
-from langchain.chains import RetrievalQA
-from langchain.prompts import PromptTemplate
+from langchain_classic.chains import RetrievalQA
+from langchain_core.prompts import PromptTemplate
 
-llm = ChatOpenAI(model="gpt-4o", temperature=0)
+llm = ChatOpenAI(model="gpt-6-luna")
 
 prompt_template = """Usa el siguiente contexto para responder la pregunta. 
 Si no encuentras la respuesta en el contexto, di explícitamente que no tienes esa información.
@@ -211,15 +211,15 @@ vectorstore = Chroma(
 )
 ```
 
-## Para producción: pasar a Qdrant o Pinecone
+## Para producción: pasar a Qdrant
 
-Para producción cambia Chroma por Qdrant. Indexas los mismos `chunks` y los mismos `embeddings` en una colección de un servidor Qdrant.
+Para producción cambia Chroma por Qdrant. Instala `langchain-qdrant` e indexa los mismos `chunks` y los mismos `embeddings` en una colección de un servidor Qdrant.
 
 ```python
-from langchain_community.vectorstores import Qdrant
+from langchain_qdrant import QdrantVectorStore
 
 # Reemplazar Chroma por Qdrant sin cambiar nada más
-vectorstore = Qdrant.from_documents(
+vectorstore = QdrantVectorStore.from_documents(
     documents=chunks,
     embedding=embeddings,
     url="http://localhost:6333",
@@ -241,5 +241,6 @@ vectorstore = Qdrant.from_documents(
 
 ## Fuentes
 
-- Documentación oficial de LangChain.
-- Guías de integración de Chroma y Qdrant.
+- [Guía de migración a LangChain v1](https://docs.langchain.com/oss/python/migrate/langchain-v1), sobre `langchain-classic`.
+- [Integración de Chroma en LangChain](https://docs.langchain.com/oss/python/integrations/vectorstores/chroma) y [de Qdrant](https://docs.langchain.com/oss/python/integrations/vectorstores/qdrant).
+- [Modelos de OpenAI](https://developers.openai.com/api/docs/models) y [modelos retirados](https://developers.openai.com/api/docs/deprecations).

@@ -2,7 +2,7 @@
 title: Construir un chatbot con Vercel AI SDK y Next.js App Router en 30 minutos
 description: >-
   Tutorial completo: interfaz de chat con streaming, historial de mensajes,
-  cambio de modelo y manejo de errores. Usando el Vercel AI SDK con Next.js 14
+  cambio de modelo y manejo de errores. Usando el Vercel AI SDK con Next.js
   App Router y TypeScript.
 pubDate: '2025-10-18'
 category: tutorial
@@ -19,13 +19,13 @@ El Vercel AI SDK simplifica construir interfaces de chat con LLMs. En este tutor
 ## Resumen en 30 segundos
 
 - **Qué construyes:** un chatbot con streaming, historial de mensajes, selector de modelo y manejo básico de errores.
-- **Backend:** una API Route en `app/api/chat/route.ts` que usa `streamText` y elige entre OpenAI y Anthropic.
+- **Backend:** un Route Handler en `app/api/chat/route.ts` que usa `streamText` y elige entre OpenAI y Anthropic.
 - **Frontend:** un componente de cliente con el hook `useChat` y botones para cambiar de modelo.
 - **Producción:** variables de entorno en `.env.local` y despliegue con la CLI de Vercel.
 
 ## Qué necesitas
 
-- Node.js con `npm`, y conocimientos básicos de React y TypeScript.
+- Node.js 22 o superior con `npm` (lo exige la versión 7 del AI SDK), y conocimientos básicos de React y TypeScript.
 - Un proyecto Next.js con App Router, TypeScript y Tailwind, que crearás en el Paso 1.
 - Una API key de OpenAI y otra de Anthropic. Las guardarás en `.env.local`, nunca en el repositorio.
 - Una cuenta de Vercel para el despliegue final.
@@ -33,7 +33,7 @@ El Vercel AI SDK simplifica construir interfaces de chat con LLMs. En este tutor
 <figure>
 <svg viewBox="0 0 480 380" width="100%" role="img" aria-labelledby="av-title av-desc" style="max-width:480px;font-family:inherit">
 <title id="av-title">Flujo del chatbot</title>
-<desc id="av-desc">El componente de chat con useChat envía los mensajes y el modelo elegido a la ruta POST api chat. La ruta elige el proveedor: si el modelo empieza por claude usa anthropic, en otro caso usa openai. Después streamText genera la respuesta y toDataStreamResponse la devuelve en streaming al chat.</desc>
+<desc id="av-desc">El componente de chat con useChat envía los mensajes y el modelo elegido a la ruta POST api chat. La ruta elige el proveedor: si el modelo empieza por claude usa anthropic, en otro caso usa openai. Después streamText genera la respuesta y createUIMessageStreamResponse la devuelve en streaming al chat.</desc>
 <defs><marker id="av-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
 <rect x="60" y="10" width="360" height="56" rx="8" fill="none" stroke="currentColor" stroke-opacity="0.5"/>
 <text x="240" y="33" text-anchor="middle" font-size="16" font-weight="700" fill="currentColor">useChat en app/page.tsx</text>
@@ -54,35 +54,42 @@ El Vercel AI SDK simplifica construir interfaces de chat con LLMs. En este tutor
 <line x1="355" y1="248" x2="255" y2="277" stroke="currentColor" stroke-width="1.5" marker-end="url(#av-arrow)"/>
 <rect x="60" y="280" width="360" height="56" rx="8" style="fill:rgb(var(--tutorial-accent, 0 151 167) / 0.14);stroke:rgb(var(--tutorial-accent, 0 151 167))"/>
 <text x="240" y="303" text-anchor="middle" font-size="16" font-weight="700" fill="currentColor">streamText responde</text>
-<text x="240" y="323" text-anchor="middle" font-size="14" fill="currentColor" opacity="0.8">toDataStreamResponse() al chat</text>
+<text x="240" y="323" text-anchor="middle" font-size="14" fill="currentColor" opacity="0.8">createUIMessageStreamResponse al chat</text>
 </svg>
 <figcaption><small>Recorrido de un mensaje desde el chat hasta el modelo y de vuelta. Elaboración propia.</small></figcaption>
 </figure>
 
 ## Paso 1: Crear el proyecto e instalar las dependencias
 
-Crea el proyecto con `create-next-app` usando TypeScript, Tailwind y App Router. Después instala el paquete `ai` y los proveedores de OpenAI y Anthropic.
+Crea el proyecto con `create-next-app` usando TypeScript, Tailwind y App Router. Después instala el paquete `ai`, los hooks de React (`@ai-sdk/react`) y los proveedores de OpenAI y Anthropic.
 
 ```bash
 npx create-next-app@latest mi-chatbot --typescript --tailwind --app
 cd mi-chatbot
-npm install ai @ai-sdk/openai @ai-sdk/anthropic
+npm install ai @ai-sdk/react @ai-sdk/openai @ai-sdk/anthropic
 ```
 
 ## Paso 2: Crear la API Route del chat
 
-Este es el backend. `POST` recibe `messages` y `model` (por defecto `'gpt-4o'`). Si el nombre del modelo empieza por `claude` usa Anthropic y en otro caso OpenAI. Luego llama a `streamText` con un system prompt y `maxTokens: 2048`, y devuelve la respuesta en streaming con `toDataStreamResponse`.
+Este es el backend. `POST` recibe `messages` (en formato `UIMessage`) y `model` (por defecto `'gpt-6.2-astra'`). Si el nombre del modelo empieza por `claude` usa Anthropic y en otro caso OpenAI. Luego llama a `streamText` con `instructions` (el system prompt), los mensajes convertidos con `convertToModelMessages` y `maxOutputTokens: 2048`. Devuelve el stream con `createUIMessageStreamResponse`.
 
 ```typescript
 // app/api/chat/route.ts
-import { streamText } from 'ai';
+import {
+  convertToModelMessages,
+  createUIMessageStreamResponse,
+  streamText,
+  toUIMessageStream,
+  type UIMessage,
+} from 'ai';
 import { openai } from '@ai-sdk/openai';
 import { anthropic } from '@ai-sdk/anthropic';
 
 export const maxDuration = 30;
 
 export async function POST(req: Request) {
-  const { messages, model = 'gpt-4o' } = await req.json();
+  const { messages, model = 'gpt-6.2-astra' }: { messages: UIMessage[]; model?: string } =
+    await req.json();
 
   // Seleccionar el modelo basado en el parámetro
   const selectedModel = model.startsWith('claude') 
@@ -91,12 +98,14 @@ export async function POST(req: Request) {
 
   const result = streamText({
     model: selectedModel,
-    system: 'Eres un asistente técnico para desarrolladores. Responde siempre con ejemplos de código cuando sea relevante.',
-    messages,
-    maxTokens: 2048,
+    instructions: 'Eres un asistente técnico para desarrolladores. Responde siempre con ejemplos de código cuando sea relevante.',
+    messages: await convertToModelMessages(messages),
+    maxOutputTokens: 2048,
   });
 
-  return result.toDataStreamResponse();
+  return createUIMessageStreamResponse({
+    stream: toUIMessageStream({ stream: result.stream }),
+  });
 }
 ```
 
@@ -108,28 +117,30 @@ export async function POST(req: Request) {
 
 ## Paso 3: Construir el componente de chat
 
-El componente usa `useChat` apuntando a `/api/chat` y envía el modelo elegido en `body`. Los botones de `MODELOS` cambian el estado `modelo`. Debajo se pintan el historial, el indicador de carga, el error y el formulario de envío.
+El componente usa `useChat` (de `@ai-sdk/react`) con `DefaultChatTransport` apuntando a `/api/chat`. El hook ya no gestiona el input: lo guardas tú en `input` y envías con `sendMessage`, pasando el modelo elegido en `body`. Los botones de `MODELOS` cambian el estado `modelo`. Debajo se pintan el historial (con las `parts` de cada mensaje), el indicador de carga, el error y el formulario de envío.
 
 ```typescript
 // app/page.tsx
 'use client';
 
-import { useChat } from 'ai/react';
+import { useChat } from '@ai-sdk/react';
+import { DefaultChatTransport } from 'ai';
 import { useState } from 'react';
 
 const MODELOS = [
-  { id: 'gpt-4o', label: 'GPT-4o' },
-  { id: 'gpt-4o-mini', label: 'GPT-4o Mini' },
-  { id: 'claude-3-5-sonnet-20241022', label: 'Claude 3.5 Sonnet' },
+  { id: 'gpt-6.2-astra', label: 'GPT-6.2 Astra' },
+  { id: 'gpt-6-luna', label: 'GPT-6 Luna' },
+  { id: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5' },
 ];
 
 export default function Chat() {
-  const [modelo, setModelo] = useState('gpt-4o');
-  
-  const { messages, input, handleInputChange, handleSubmit, isLoading, error } = useChat({
-    api: '/api/chat',
-    body: { model: modelo },
+  const [modelo, setModelo] = useState('gpt-6.2-astra');
+  const [input, setInput] = useState('');
+
+  const { messages, sendMessage, status, error } = useChat({
+    transport: new DefaultChatTransport({ api: '/api/chat' }),
   });
+  const isLoading = status === 'submitted' || status === 'streaming';
 
   return (
     <div className="flex flex-col h-screen max-w-2xl mx-auto p-4">
@@ -170,7 +181,9 @@ export default function Chat() {
                   : 'bg-gray-100 text-gray-800'
               }`}
             >
-              <pre className="whitespace-pre-wrap font-sans">{m.content}</pre>
+              <pre className="whitespace-pre-wrap font-sans">
+                {m.parts.map(part => (part.type === 'text' ? part.text : '')).join('')}
+              </pre>
             </div>
           </div>
         ))}
@@ -191,10 +204,18 @@ export default function Chat() {
       </div>
 
       {/* Input */}
-      <form onSubmit={handleSubmit} className="flex gap-2">
+      <form
+        onSubmit={e => {
+          e.preventDefault();
+          if (!input.trim()) return;
+          sendMessage({ text: input }, { body: { model: modelo } });
+          setInput('');
+        }}
+        className="flex gap-2"
+      >
         <input
           value={input}
-          onChange={handleInputChange}
+          onChange={e => setInput(e.target.value)}
           placeholder="Escribe tu mensaje..."
           disabled={isLoading}
           className="flex-1 border rounded-lg px-4 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
@@ -256,6 +277,9 @@ Con esta estructura tienes un chatbot funcional en producción en menos de 30 mi
 
 ## Fuentes
 
-- Documentación del Vercel AI SDK.
-- Next.js App Router docs.
-- Guías oficiales de integración.
+- [Vercel AI SDK: Next.js App Router](https://ai-sdk.dev/docs/getting-started/nextjs-app-router).
+- [Vercel AI SDK: chatbot con useChat](https://ai-sdk.dev/docs/ai-sdk-ui/chatbot).
+- [Guía de migración a AI SDK 7](https://ai-sdk.dev/docs/migration-guides/migration-guide-7-0) y [a AI SDK 5](https://ai-sdk.dev/docs/migration-guides/migration-guide-5-0).
+- [Documentación de Next.js App Router](https://nextjs.org/docs/app).
+- [Modelos de Anthropic](https://platform.claude.com/docs/en/about-claude/models/overview).
+- [Modelos de OpenAI](https://developers.openai.com/api/docs/models).

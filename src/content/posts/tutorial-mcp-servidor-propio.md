@@ -28,7 +28,7 @@ En este tutorial construimos un servidor MCP que expone una herramienta para con
 
 ## Qué necesitas
 
-- Node.js con `npm`, para instalar `@modelcontextprotocol/sdk`, `zod`, `typescript`, `@types/node` y `tsx`.
+- Node.js con `npm`, para instalar `@modelcontextprotocol/sdk`, `zod`, `typescript`, `@types/node` y `tsx`. El código está probado con la versión 1.32.2 del SDK.
 - Conocimientos básicos de TypeScript y de `async/await`.
 - Claude Desktop, si quieres probar el servidor tal como lo hace el tutorial.
 - No necesitas ninguna API key: el clima y la base de datos de productos se simulan en el código.
@@ -73,7 +73,7 @@ npm install -D typescript @types/node tsx
 
 ## Paso 2: Crear la estructura básica
 
-Crea `src/server.ts` con los imports y la instancia de `Server`. Le das un nombre y una versión, y declaras que el servidor ofrece herramientas (`tools`).
+Crea `src/server.ts` con los imports y la instancia de `Server`. Le das un nombre y una versión, y declaras que el servidor ofrece herramientas (`tools`). `Server` es la clase de bajo nivel del SDK: sigue funcionando, pero la documentación actual enseña `McpServer`, más corta. La tienes en [servidores MCP propios](/blog/mcp-servidores-propios-tutorial/).
 
 ```typescript
 // src/server.ts
@@ -239,12 +239,14 @@ El servidor que acabamos de construir es completamente funcional. Para producci�
 - **Autenticación**: si el servidor accede a datos sensibles, añade validación de que el cliente es quien dice ser.
 - **Manejo de errores**: los errores deben devolver `isError: true` en la respuesta.
 - **Logging**: usa stderr para logs, nunca stdout (interfiere con el protocolo).
-- **Tipo de transporte**: para servidores remotos, HTTP+SSE en lugar de stdio.
+- **Tipo de transporte**: para servidores remotos, Streamable HTTP en lugar de stdio. HTTP+SSE está deprecado y no se recomienda para servidores nuevos.
 
-El código completo son unas 80 líneas. MCP está diseñado para ser simple.
+El código completo son unas 90 líneas. MCP está diseñado para ser simple.
 
 Para ver otro enfoque del mismo tema, lee [servidores MCP propios](/blog/mcp-servidores-propios-tutorial/). Para otro uso de herramientas, mira [llamar herramientas con Claude](/blog/llamar-herramientas-claude/).
 
 ## Fuentes
 
-*Documentación oficial en modelcontextprotocol.io. SDK disponible en npm: @modelcontextprotocol/sdk.*
+- [Transportes del protocolo MCP](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports): stdio y Streamable HTTP.
+- [Conectar servidores locales a Claude Desktop](https://modelcontextprotocol.io/docs/develop/connect-local-servers): ruta del archivo de configuración y reinicio.
+- SDK en npm: `@modelcontextprotocol/sdk`.

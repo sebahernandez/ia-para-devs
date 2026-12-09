@@ -22,14 +22,14 @@ Hay tres formatos dominantes: GGUF, GPTQ y AWQ. Cada uno tiene sus ventajas. En 
 
 - **Qué resuelve:** un modelo de 70B parámetros pide unos 140GB de VRAM en FP16. La cuantización lo reduce bajando la precisión de los pesos.
 - **GGUF:** funciona en CPU y permite offloading mixto CPU+GPU. Es muy fácil de usar con Ollama.
-- **GPTQ y AWQ:** requieren GPU. AWQ es la opción para servidores con vLLM o TGI.
+- **GPTQ y AWQ:** se usan sobre todo en GPU. AWQ es la opción para servidores con vLLM.
 - **Punto de partida:** GGUF Q4_K_M con Ollama si solo tienes CPU.
 
 ## Qué necesitas
 
 - Ollama instalado, para el Paso 1.
-- Python con `transformers` y los paquetes `auto_gptq` (Paso 2) y `awq` (Paso 3).
-- Una GPU con VRAM suficiente para los Pasos 2 y 3. GPTQ no funciona de forma eficiente en CPU.
+- Python con `transformers`, `optimum` y `gptqmodel` para el Paso 2, y con `vllm` para el Paso 3.
+- Una GPU con VRAM suficiente para los Pasos 2 y 3. En CPU, GGUF es la opción habitual.
 - Una idea de cuánta VRAM o RAM tiene tu equipo, para elegir al final.
 
 ## Conceptos básicos
@@ -80,27 +80,28 @@ ollama run llama3.1:8b-instruct-q4_K_M
 
 **Ventajas**:
 - Mejor calidad que GGUF a la misma tasa de bits
-- Bien integrado con transformers de Hugging Face
-- Soporte maduro con AutoGPTQ
+- Bien integrado con transformers de Hugging Face, que lo ejecuta con Optimum y GPT-QModel
+- Hay muchos checkpoints ya cuantizados en el Hub
 
 **Desventajas**:
-- Requiere GPU (no funciona en CPU de forma eficiente)
+- Pensado para GPU; en CPU lo habitual es GGUF
 - El proceso de cuantización es lento (horas para modelos grandes)
 
-Este código carga un modelo ya cuantizado desde Hugging Face con `AutoGPTQForCausalLM.from_quantized`, lo pone en la GPU `cuda:0` y carga su tokenizer:
+Instala `optimum` (1.24.0 o posterior) y `gptqmodel` (1.4.3 o posterior). AutoGPTQ ya no se usa: su repositorio está archivado y transformers no lo admite.
+
+```bash
+pip install -U "optimum>=1.24.0"
+pip install -U "gptqmodel>=1.4.3" --no-build-isolation
+```
+
+Este código carga un checkpoint ya cuantizado desde Hugging Face con `AutoModelForCausalLM.from_pretrained`. Transformers lee la configuración GPTQ del propio checkpoint, y `device_map="auto"` lo reparte por las GPU. Después carga su tokenizer:
 
 ```python
 from transformers import AutoModelForCausalLM, AutoTokenizer
-from auto_gptq import AutoGPTQForCausalLM
 
-model_name = "TheBloke/Llama-3.1-8B-Instruct-GPTQ"
+model_name = "hugging-quants/Meta-Llama-3.1-8B-Instruct-GPTQ-INT4"
 
-model = AutoGPTQForCausalLM.from_quantized(
-    model_name,
-    model_basename="model",
-    use_safetensors=True,
-    device="cuda:0",
-)
+model = AutoModelForCausalLM.from_pretrained(model_name, device_map="auto")
 
 tokenizer = AutoTokenizer.from_pretrained(model_name)
 ```
@@ -120,20 +121,24 @@ tokenizer = AutoTokenizer.from_pretrained(model_name)
 **Ventajas**:
 - Mejor calidad que GPTQ a INT4 en muchos benchmarks
 - Velocidad de inferencia muy buena en GPU modernas
-- Bien soportado en vLLM y TGI para despliegue en servidor
+- Bien soportado en vLLM para despliegue en servidor
 
-El código carga el modelo con `AutoAWQForCausalLM.from_quantized` (con `fuse_layers=True`) y su tokenizer desde la misma ruta:
+La librería AutoAWQ está archivada y vLLM la marca como obsoleta, así que el ejemplo carga un checkpoint AWQ directamente con vLLM. Crea un `LLM` con `quantization="auto_awq"` y genera una respuesta:
 
 ```python
-from awq import AutoAWQForCausalLM
-from transformers import AutoTokenizer
+from vllm import LLM, SamplingParams
 
-model_path = "casperhansen/llama-3-8b-instruct-awq"
-model = AutoAWQForCausalLM.from_quantized(model_path, fuse_layers=True)
-tokenizer = AutoTokenizer.from_pretrained(model_path)
+llm = LLM(
+    model="hugging-quants/Meta-Llama-3.1-8B-Instruct-AWQ-INT4",
+    quantization="auto_awq",
+)
+params = SamplingParams(temperature=0.8, top_p=0.95, max_tokens=128)
+
+salidas = llm.generate(["Explica qué es la cuantización en una frase."], params)
+print(salidas[0].outputs[0].text)
 ```
 
-**Cuándo usarlo**: servidor de inferencia con GPU, priorizas calidad y velocidad de inferencia, usas vLLM o TGI.
+**Cuándo usarlo**: servidor de inferencia con GPU, priorizas calidad y velocidad de inferencia, usas vLLM.
 
 ## Comparativa de rendimiento
 
@@ -199,3 +204,9 @@ AWQ gana en calidad+velocidad en GPU. GGUF gana si necesitas CPU o offloading.
 
 - Sirve tu modelo GGUF en local con [Ollama](/blog/desplegar-modelo-ollama/).
 - Prueba otro modelo y compara la calidad con tu propio caso de uso antes de quedarte con un formato.
+
+## Fuentes
+
+- [GPTQ en Transformers](https://huggingface.co/docs/transformers/quantization/gptq) y [AWQ en Transformers](https://huggingface.co/docs/transformers/quantization/awq).
+- [AutoAWQ en vLLM](https://docs.vllm.ai/en/latest/features/quantization/auto_awq.html) y [cuantización en vLLM](https://docs.vllm.ai/en/latest/features/quantization/).
+- [Etiquetas de Llama 3.1 en Ollama](https://ollama.com/library/llama3.1/tags).

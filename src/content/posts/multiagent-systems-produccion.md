@@ -30,8 +30,11 @@ En esta guía aplicas, paso a paso, los patrones que sobreviven a producción y 
 
 - Python con `asyncio` y los paquetes `anthropic` y `structlog`.
 - Una API key de Anthropic disponible para el cliente. Mantenla fuera del repositorio.
-- Tus propias clases `ResearchWorker`, `CodeWorker`, `WriterWorker` y `Plan`: el código las usa, pero no las define.
-- Una lista `agents` con agentes que tengan un método `decide`, para el paso de consenso.
+- Tus propias clases `ResearchWorker`, `CodeWorker` y `WriterWorker`, cada una con un método `execute(task, context)` que devuelve texto, y una clase `Plan` con `Plan.from_json(texto)` y una lista `steps` de pasos con `id`, `worker_type`, `task` y `depends_on`. El paso 1 las usa, pero no las define.
+- Una lista `agents` de objetos con un método asíncrono `decide(question)` que devuelve un `str`, para el paso de consenso.
+- Para el paso 3, un agente con `name`, un método asíncrono `run(task)` y un método `fallback_response(task)`.
+- Para el paso 4, un agente con `step(state)`, que devuelve un resultado con `is_complete`, y `generate_best_effort_response(state)`, además de tu `state`.
+- Para el paso 5, una subclase de `ObservableAgent` que implemente `_run_internal`.
 - Conocer clases, `async/await` y logging en Python.
 
 ## Cómo se coordinan los agentes
@@ -70,12 +73,17 @@ El orquestador recibe la tarea, la divide en pasos y asigna cada paso a un worke
 
 ## Paso 1: Montar un orquestador con workers
 
-Este es el patrón más probado: un agente orquestador que planifica y delega, y agentes worker especializados que ejecutan tareas específicas. El orquestador pide el plan a Claude, ejecuta cada paso con su worker y pasa a cada uno el contexto de los pasos de los que depende.
+Este es el patrón más probado: un agente orquestador que planifica y delega, y agentes worker especializados que ejecutan tareas específicas. El orquestador pide el plan a Claude, ejecuta cada paso con su worker, pasa a cada uno el contexto de los pasos de los que depende y pide a Claude la síntesis final.
 
 ```python
 from anthropic import Anthropic
 
 client = Anthropic()
+MODEL = "claude-sonnet-5-5"
+
+def text_of(response) -> str:
+    """Devuelve el primer bloque de texto de la respuesta."""
+    return next(block.text for block in response.content if block.type == "text")
 
 class OrchestratorAgent:
     def __init__(self):
@@ -99,9 +107,22 @@ class OrchestratorAgent:
         
         return self.synthesize(task, results)
     
+    def synthesize(self, task: str, results: dict) -> str:
+        response = client.messages.create(
+            model=MODEL,
+            max_tokens=16000,
+            messages=[{
+                "role": "user",
+                "content": f"Tarea: {task}\n\nResultados de cada paso: {results}\n\n"
+                           "Sintetiza una respuesta final."
+            }]
+        )
+        return text_of(response)
+    
     def plan_task(self, task: str) -> Plan:
         response = client.messages.create(
-            model="claude-sonnet-4-6",
+            model=MODEL,
+            max_tokens=16000,
             messages=[{
                 "role": "user",
                 "content": f"""Planifica cómo completar esta tarea usando los workers disponibles: 
@@ -112,7 +133,7 @@ class OrchestratorAgent:
                 Devuelve un JSON con steps: [{{id, worker_type, task, depends_on: []}}]"""
             }]
         )
-        return Plan.from_json(response.content[0].text)
+        return Plan.from_json(text_of(response))
 ```
 
 La separación entre planificación y ejecución hace el sistema más debuggeable. Puedes auditar el plan antes de ejecutarlo y reemplazar workers individuales sin cambiar el orquestador.
@@ -130,6 +151,8 @@ Este patrón funciona bien porque cada agente tiene un propósito muy claro y la
 Para decisiones de alto impacto, haz que múltiples agentes opinen y toma la decisión más frecuente. La función lanza las consultas en paralelo con `asyncio.gather` y devuelve la respuesta que más se repite.
 
 ```python
+import asyncio
+
 async def consensus_decision(question: str, n_agents: int = 3) -> str:
     responses = await asyncio.gather(*[
         agent.decide(question) for agent in agents[:n_agents]
@@ -143,6 +166,11 @@ async def consensus_decision(question: str, n_agents: int = 3) -> str:
 Los agentes pueden quedar bloqueados, entrar en bucles o esperar recursos que no llegan. Esta función envuelve la ejecución del agente en un timeout y, si se agota, registra un aviso y devuelve la respuesta de reserva del agente.
 
 ```python
+import asyncio
+import structlog
+
+logger = structlog.get_logger()
+
 async def run_agent_with_timeout(agent, task, timeout_seconds=60):
     try:
         return await asyncio.wait_for(agent.run(task), timeout=timeout_seconds)
@@ -162,6 +190,10 @@ async def run_agent_with_timeout(agent, task, timeout_seconds=60):
 Un sistema donde los agentes se pasan trabajo entre sí sin una condición clara de terminación acaba en requests interminables y costes disparados. La solución es un máximo de iteraciones explícito en todos los loops. Sin excepción.
 
 ```python
+import structlog
+
+logger = structlog.get_logger()
+
 MAX_ITERATIONS = 10
 
 for i in range(MAX_ITERATIONS):
@@ -180,8 +212,10 @@ El `else` del `for` solo se ejecuta si el bucle llega al máximo sin hacer `brea
 En un sistema multiagente no sabes qué está pasando a menos que los agentes lo reporten explícitamente. El debugging sin logging de estado es casi imposible. En producción es obligatorio que cada agente loguee al inicio y al final de cada tarea, con el input, el output y el tiempo de ejecución.
 
 ```python
+import time
+import uuid
+
 import structlog
-from datetime import datetime
 
 logger = structlog.get_logger()
 
@@ -189,9 +223,12 @@ class ObservableAgent:
     def __init__(self, name: str):
         self.name = name
     
-    async def run(self, task: str, context: dict = None) -> dict:
+    async def _run_internal(self, task: str, context: dict | None) -> dict:
+        raise NotImplementedError("Implementa esto en tu subclase")
+    
+    async def run(self, task: str, context: dict | None = None) -> dict:
         run_id = str(uuid.uuid4())[:8]
-        start_time = datetime.now()
+        start_time = time.perf_counter()
         
         logger.info("agent_start", 
                    agent=self.name, 
@@ -204,7 +241,7 @@ class ObservableAgent:
             logger.info("agent_complete",
                        agent=self.name,
                        run_id=run_id,
-                       duration_ms=(datetime.now() - start_time).milliseconds,
+                       duration_ms=round((time.perf_counter() - start_time) * 1000),
                        tokens_used=result.get("tokens_used", 0))
             
             return result

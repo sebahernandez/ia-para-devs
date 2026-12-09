@@ -22,7 +22,7 @@ En esta guía vas a definir dos herramientas, implementar el ciclo completo en T
 
 - **Qué es:** Claude pide ejecutar funciones que defines tú, y tú le devuelves los resultados.
 - **Ciclo:** envías mensaje y herramientas, Claude responde con `stop_reason: "tool_use"`, ejecutas, devuelves los resultados y Claude da la respuesta final.
-- **Qué haces:** defines las herramientas, escribes el bucle que las ejecuta y controlas su uso con `tool_choice`.
+- **Qué haces:** defines las herramientas, escribes el bucle que las ejecuta y controlas su uso con `tool_choice: auto`, una instrucción clara y `strict: true`.
 - **Errores comunes:** no manejar el ciclo completo, olvidar el `tool_use_id` y no limitar las iteraciones.
 
 ## Qué necesitas
@@ -71,7 +71,7 @@ El flujo tiene varios pasos:
 
 ## Paso 1: Definir las herramientas
 
-Cada herramienta tiene un `name`, una `description` y un `input_schema` con sus parámetros. Aquí defines dos: `obtener_clima`, con `ciudad` obligatoria y `unidades` opcional (celsius o fahrenheit), y `buscar_vuelos`, con `origen`, `destino` y `fecha` obligatorios.
+Cada herramienta tiene un `name`, una `description` y un `input_schema` con sus parámetros. Aquí defines dos: `obtener_clima`, con `ciudad` obligatoria y `unidades` opcional (celsius o fahrenheit), y `buscar_vuelos`, con `origen`, `destino` y `fecha` obligatorios. Cada esquema termina con `additionalProperties: false`, requisito para usar `strict: true` en el Paso 3.
 
 ```typescript
 import Anthropic from '@anthropic-ai/sdk';
@@ -95,7 +95,8 @@ const tools: Anthropic.Tool[] = [
           description: 'Unidades de temperatura'
         }
       },
-      required: ['ciudad']
+      required: ['ciudad'],
+      additionalProperties: false
     }
   },
   {
@@ -108,7 +109,8 @@ const tools: Anthropic.Tool[] = [
         destino: { type: 'string' },
         fecha: { type: 'string', description: 'Formato YYYY-MM-DD' }
       },
-      required: ['origen', 'destino', 'fecha']
+      required: ['origen', 'destino', 'fecha'],
+      additionalProperties: false
     }
   }
 ];
@@ -122,7 +124,7 @@ const tools: Anthropic.Tool[] = [
 
 ## Paso 2: Implementar el ciclo completo
 
-La función `runWithTools` guarda el historial en `messages` y repite la llamada hasta que Claude responde con `end_turn`. Cuando recibe `tool_use`, añade la respuesta del asistente al historial y ejecuta cada bloque `tool_use` con `executeToolCall`. Después devuelve los resultados como mensaje de usuario con bloques `tool_result`.
+La función `runWithTools` guarda el historial en `messages` y repite la llamada mientras Claude responda con `tool_use`. Cuando recibe `tool_use`, añade la respuesta del asistente al historial, completa y sin tocar sus bloques, y ejecuta cada bloque `tool_use` con `executeToolCall`. Después devuelve los resultados como mensaje de usuario con bloques `tool_result`. Con cualquier otro `stop_reason` devuelve el texto.
 
 ```typescript
 async function runWithTools(userMessage: string) {
@@ -132,40 +134,37 @@ async function runWithTools(userMessage: string) {
 
   while (true) {
     const response = await client.messages.create({
-      model: 'claude-3-5-sonnet-20241022',
+      model: 'claude-sonnet-5-5',
       max_tokens: 4096,
       tools,
       messages
     });
 
-    // Si no hay tool use, tenemos la respuesta final
-    if (response.stop_reason === 'end_turn') {
+    // Si no hay tool use (end_turn, max_tokens, refusal...), tenemos la respuesta final
+    if (response.stop_reason !== 'tool_use') {
       const textBlock = response.content.find(b => b.type === 'text');
       return textBlock?.text ?? '';
     }
 
-    // Procesar tool use
-    if (response.stop_reason === 'tool_use') {
-      // Añadir la respuesta del asistente al historial
-      messages.push({ role: 'assistant', content: response.content });
+    // Añadir la respuesta del asistente al historial, bloques incluidos
+    messages.push({ role: 'assistant', content: response.content });
 
-      // Ejecutar cada herramienta solicitada
-      const toolResults: Anthropic.ToolResultBlockParam[] = [];
-      
-      for (const block of response.content) {
-        if (block.type === 'tool_use') {
-          const result = await executeToolCall(block.name, block.input);
-          toolResults.push({
-            type: 'tool_result',
-            tool_use_id: block.id,
-            content: JSON.stringify(result)
-          });
-        }
+    // Ejecutar cada herramienta solicitada
+    const toolResults: Anthropic.ToolResultBlockParam[] = [];
+
+    for (const block of response.content) {
+      if (block.type === 'tool_use') {
+        const result = await executeToolCall(block.name, block.input);
+        toolResults.push({
+          type: 'tool_result',
+          tool_use_id: block.id,
+          content: JSON.stringify(result)
+        });
       }
-
-      // Añadir resultados al historial
-      messages.push({ role: 'user', content: toolResults });
     }
+
+    // Añadir resultados al historial
+    messages.push({ role: 'user', content: toolResults });
   }
 }
 
@@ -198,18 +197,41 @@ console.log(resultado);
 
 ## Paso 3: Controlar cuándo se usan las herramientas con tool_choice
 
-Con `tool_choice` decides si Claude elige las herramientas o si debes forzar una. En este ejemplo, `{ type: 'tool', name: 'obtener_clima' }` obliga a Claude a usar esa herramienta concreta.
+Con `tool_choice` decides cómo se eligen las herramientas. `auto` (el valor por defecto) deja que Claude decida y `none` las desactiva. Los valores `any` y `{ type: 'tool', name }`, que obligaban a llamar a una herramienta, devuelven un error 400 en `claude-sonnet-5-5`.
+
+Para empujar a Claude hacia una herramienta, deja `auto`, nómbrala en la instrucción y marca las herramientas con `strict: true`, que garantiza argumentos válidos según tu esquema. Como `auto` no garantiza la llamada, comprueba después que existe un bloque `tool_use`.
 
 ```typescript
-// Forzar que Claude use una herramienta específica
+const strictTools = tools.map((tool) => ({ ...tool, strict: true }));
+
 const response = await client.messages.create({
-  model: 'claude-3-5-sonnet-20241022',
-  max_tokens: 1024,
-  tools,
-  tool_choice: { type: 'tool', name: 'obtener_clima' },
-  messages: [{ role: 'user', content: '¿Cómo está el tiempo?' }]
+  model: 'claude-sonnet-5-5',
+  max_tokens: 4096,
+  tools: strictTools,
+  tool_choice: { type: 'auto' },
+  messages: [
+    {
+      role: 'user',
+      content: '¿Cómo está el tiempo en Madrid? Usa la herramienta obtener_clima.'
+    }
+  ]
 });
+
+const llamoALaHerramienta = response.content.some(
+  (block) => block.type === 'tool_use' && block.name === 'obtener_clima'
+);
+
+if (!llamoALaHerramienta) {
+  // auto no garantiza la llamada: reintenta con una instrucción más explícita
+  console.warn('Claude no llamó a obtener_clima');
+}
 ```
+
+<aside class="callout" data-type="warning">
+
+**Cuidado:** una llamada con `tool_choice: { type: 'tool', name: 'obtener_clima' }` falla con 400 en esta generación de modelos. Si tu código antiguo la usaba, cámbiala por `auto` más una instrucción y `strict: true`.
+
+</aside>
 
 ## Errores comunes
 
@@ -231,5 +253,6 @@ const response = await client.messages.create({
 
 ## Fuentes
 
-- Documentación oficial de Tool Use de Anthropic.
-- Guía de mejores prácticas para agentes.
+- [Tool use con Claude](https://platform.claude.com/docs/en/agents-and-tools/tool-use/overview) (consultada en diciembre de 2026).
+- [Definir herramientas y forzar su uso](https://platform.claude.com/docs/en/agents-and-tools/tool-use/define-tools).
+- [Strict tool use](https://platform.claude.com/docs/en/agents-and-tools/tool-use/strict-tool-use).

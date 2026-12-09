@@ -29,8 +29,8 @@ En este tutorial construimos un agente de investigación que: busca información
 ## Qué necesitas
 
 - Python y un entorno donde instalar paquetes con `pip`.
-- Los paquetes `langgraph`, `langchain-anthropic` y `langchain-community`, que se instalan en el primer paso.
-- Una API key de Anthropic disponible para que `ChatAnthropic` pueda llamar al modelo `claude-sonnet-4-6` que usa el código. Mantenla fuera del repositorio.
+- Los paquetes `langgraph`, `langchain-anthropic`, `langchain-community` y `ddgs`, que se instalan en el primer paso. El código está probado con langgraph 1.3.0 y langchain-anthropic 1.9.0.
+- Una API key de Anthropic disponible para que `ChatAnthropic` pueda llamar al modelo `claude-sonnet-5-5` que usa el código. Mantenla fuera del repositorio.
 - Conocer funciones, diccionarios y `TypedDict` en Python.
 - Opcional: un notebook Jupyter para el paso de visualización.
 
@@ -64,23 +64,25 @@ El grafo tiene tres nodos. Primero se busca, luego se evalúa. Si la informació
 
 ## Paso 1: Instalar las dependencias
 
-Instala LangGraph, el conector de Anthropic y las herramientas de la comunidad. Estas últimas aportan la búsqueda con DuckDuckGo que usa el nodo `search`.
+Instala LangGraph, el conector de Anthropic y las herramientas de la comunidad. Estas últimas aportan la búsqueda con DuckDuckGo que usa el nodo `search`, y `ddgs` es el paquete de DuckDuckGo del que depende.
 
 ```bash
-pip install langgraph langchain-anthropic langchain-community
+pip install langgraph langchain-anthropic langchain-community ddgs
 ```
 
 ## Paso 2: Definir el estado del agente
 
-En LangGraph, el estado es lo que se pasa entre nodos. Definimos explícitamente qué información lleva el agente: los mensajes, los resultados de búsqueda, el número de iteraciones y la respuesta final.
+En LangGraph, el estado es lo que se pasa entre nodos. Definimos explícitamente qué información lleva el agente: la pregunta, los mensajes, los resultados de búsqueda, el número de iteraciones y la respuesta final. `search_results` usa el reductor `operator.add`: cada búsqueda añade resultados a los anteriores en lugar de reemplazarlos.
 
 ```python
+import operator
 from typing import TypedDict, Annotated
 from langgraph.graph.message import add_messages
 
 class AgentState(TypedDict):
+    question: str
     messages: Annotated[list, add_messages]
-    search_results: list[str]
+    search_results: Annotated[list[str], operator.add]
     iterations: int
     final_answer: str | None
 ```
@@ -89,33 +91,41 @@ class AgentState(TypedDict):
 
 Cada nodo es una función que recibe el estado y devuelve actualizaciones. Aquí hay tres:
 
-- `search_node` pide al modelo dos queries, ejecuta las búsquedas y suma una iteración.
+- `search_node` pide al modelo dos queries a partir de la pregunta, ejecuta las búsquedas y suma una iteración. Si ya hay resultados, le pide buscar lo que falta.
 - `evaluate_node` pregunta si la información basta y guarda la respuesta del modelo en los mensajes.
-- `answer_node` redacta la respuesta final con los resultados reunidos.
+- `answer_node` redacta la respuesta final con la pregunta y todos los resultados reunidos.
+
+Todos leen la pregunta de `state["question"]`, no del último mensaje: en la segunda vuelta el último mensaje ya es la evaluación.
 
 ```python
 from langchain_anthropic import ChatAnthropic
 from langchain_community.tools import DuckDuckGoSearchRun
 
-llm = ChatAnthropic(model="claude-sonnet-4-6")
+llm = ChatAnthropic(model="claude-sonnet-5-5")
 search = DuckDuckGoSearchRun()
 
 def search_node(state: AgentState) -> dict:
     """Busca información relevante para la query del usuario."""
-    # Extraer la query del último mensaje del usuario
-    query = state["messages"][-1].content
+    query = state["question"]
     
     # Generar queries de búsqueda con el LLM
-    search_prompt = f"Genera 2 queries de búsqueda concisas para responder: {query}"
+    search_prompt = (
+        "Genera 2 queries de búsqueda concisas, una por línea y sin numerar, "
+        f"para responder: {query}"
+    )
+    if state["search_results"]:
+        known = "\n\n".join(state["search_results"])
+        search_prompt += f"\n\nYa tienes esta información; busca lo que falta:\n{known}"
     queries_response = llm.invoke(search_prompt)
     
     # Ejecutar búsquedas
     results = []
-    for line in queries_response.content.split('\n'):
+    for line in queries_response.text.split('\n'):
         if line.strip():
             result = search.run(line.strip())
             results.append(result)
     
+    # El reductor suma estos resultados a los anteriores
     return {
         "search_results": results,
         "iterations": state.get("iterations", 0) + 1
@@ -123,7 +133,7 @@ def search_node(state: AgentState) -> dict:
 
 def evaluate_node(state: AgentState) -> dict:
     """Evalúa si la información recopilada es suficiente."""
-    query = state["messages"][-1].content
+    query = state["question"]
     results = "\n\n".join(state["search_results"])
     
     eval_prompt = f"""Tienes esta información:
@@ -133,11 +143,11 @@ def evaluate_node(state: AgentState) -> dict:
 Responde SOLO con "SUFICIENTE" o "INSUFICIENTE"."""
     
     evaluation = llm.invoke(eval_prompt)
-    return {"messages": [{"role": "assistant", "content": evaluation.content}]}
+    return {"messages": [{"role": "assistant", "content": evaluation.text}]}
 
 def answer_node(state: AgentState) -> dict:
     """Genera la respuesta final basada en la investigación."""
-    query = state["messages"][-1].content
+    query = state["question"]
     results = "\n\n".join(state["search_results"])
     
     answer_prompt = f"""Basándote en esta información:
@@ -147,8 +157,8 @@ Responde de forma completa y precisa: {query}"""
     
     answer = llm.invoke(answer_prompt)
     return {
-        "messages": [{"role": "assistant", "content": answer.content}],
-        "final_answer": answer.content
+        "messages": [{"role": "assistant", "content": answer.text}],
+        "final_answer": answer.text
     }
 ```
 
@@ -160,7 +170,7 @@ Responde de forma completa y precisa: {query}"""
 
 ## Paso 4: Escribir la lógica de decisión
 
-El nodo condicional decide si seguir buscando o responder. Primero comprueba el límite de iteraciones y después busca la palabra "SUFICIENTE" en el último mensaje, que es la evaluación.
+El nodo condicional decide si seguir buscando o responder. Primero comprueba el límite de iteraciones y después mira si el último mensaje, que es la evaluación, empieza por "SUFICIENTE". No uses `"SUFICIENTE" in texto`: la palabra está dentro de "INSUFICIENTE" y el agente nunca volvería a buscar.
 
 ```python
 def should_continue(state: AgentState) -> str:
@@ -170,8 +180,8 @@ def should_continue(state: AgentState) -> str:
         return "answer"
     
     # Revisar el último mensaje (evaluación)
-    last_message = state["messages"][-1]
-    if "SUFICIENTE" in last_message.content:
+    verdict = state["messages"][-1].text.strip().upper()
+    if verdict.startswith("SUFICIENTE"):
         return "answer"
     else:
         return "search"
@@ -227,6 +237,7 @@ from langchain_core.messages import HumanMessage
 
 def run_research_agent(question: str) -> str:
     result = agent.invoke({
+        "question": question,
         "messages": [HumanMessage(content=question)],
         "search_results": [],
         "iterations": 0,
@@ -236,7 +247,7 @@ def run_research_agent(question: str) -> str:
 
 # Ejemplo
 respuesta = run_research_agent(
-    "¿Cuáles son las principales diferencias entre Llama 4 y GPT-4.1?"
+    "¿Qué es el Model Context Protocol y qué transportes define?"
 )
 print(respuesta)
 ```
@@ -257,10 +268,19 @@ display(Image(agent.get_graph().draw_mermaid_png()))
 LangGraph soporta checkpointing para persistir el estado entre runs. Compila el mismo grafo con un `checkpointer` y usa un `thread_id` para tener sesiones independientes.
 
 ```python
-from langgraph.checkpoint.memory import MemorySaver
+from langgraph.checkpoint.memory import InMemorySaver
 
-memory = MemorySaver()
+memory = InMemorySaver()
 agent_with_memory = workflow.compile(checkpointer=memory)
+
+# Estado inicial: el mismo que en el paso 6
+initial_state = {
+    "question": "¿Qué es el Model Context Protocol y qué transportes define?",
+    "messages": [HumanMessage(content="¿Qué es el Model Context Protocol y qué transportes define?")],
+    "search_results": [],
+    "iterations": 0,
+    "final_answer": None,
+}
 
 # Usar con thread_id para sesiones independientes
 config = {"configurable": {"thread_id": "sesion-usuario-123"}}
@@ -269,7 +289,7 @@ result = agent_with_memory.invoke(initial_state, config=config)
 
 <aside class="callout" data-type="example">
 
-**Ejemplo:** el código usa `initial_state` sin definirlo. Es el mismo diccionario de estado inicial que pasas a `agent.invoke` en el paso 6, con `messages`, `search_results`, `iterations` y `final_answer`.
+**Ejemplo:** usa un `thread_id` distinto para cada pregunta nueva. Con el mismo `thread_id` el estado guardado se conserva, y los `search_results` de la pregunta anterior se sumarían a los nuevos.
 
 </aside>
 
@@ -288,4 +308,5 @@ La desventaja: más boilerplate que dejar que el modelo decida todo. Para agente
 
 ## Fuentes
 
-*LangGraph v0.2+. Documentación completa en langchain-ai.github.io/langgraph.*
+- [LangGraph: Graph API](https://docs.langchain.com/oss/python/langgraph/graph-api): reductores, aristas condicionales y límite de recursión.
+- [LangGraph: persistencia con checkpointers](https://docs.langchain.com/oss/python/langgraph/checkpointers): `InMemorySaver` y `thread_id`.
