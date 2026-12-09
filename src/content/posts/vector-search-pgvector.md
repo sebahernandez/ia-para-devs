@@ -18,11 +18,65 @@ author: slagosdev
 
 Conviene usarlo si ya tienes PostgreSQL y tu colección tiene hasta unos pocos millones de vectores, que es el caso de la mayoría de los sistemas RAG. En esta guía vas a instalarlo, crear una tabla con embeddings, indexarla y consultarla desde Python. Todo el código está probado con pgvector 0.8.7.
 
+## Resumen en 30 segundos
+
+- **Qué es:** una extensión de PostgreSQL con un tipo `vector` y operadores para buscar por similitud.
+- **Qué haces:** instalarla, crear una tabla con embeddings, indexarla y consultarla desde Python.
+- **Índice:** HNSW por defecto; IVFFlat solo si la memoria o el tiempo de construcción son un problema.
+- **Operador:** `<=>` (distancia coseno) es el habitual para texto.
+- **Cuándo conviene:** si ya tienes PostgreSQL y hasta unos pocos millones de vectores.
+
+## Qué necesitas
+
+- PostgreSQL, con Docker, con `apt` o en un servicio administrado (Paso 1).
+- Un modelo de embeddings, cuya dimensión debe coincidir con la de tu columna (Paso 2).
+- Python con `psycopg`, `pgvector`, `numpy` y `openai`, y la variable `OPENAI_API_KEY` en el entorno (Paso 5).
+
 ## ¿Qué es pgvector y para qué sirve?
 
 Un embedding es una lista de números que representa el significado de un texto: textos parecidos tienen vectores cercanos. pgvector permite guardar esos vectores en una columna y ordenar filas por distancia a otro vector.
 
 Así resuelves, dentro de PostgreSQL, la búsqueda semántica de un RAG, recomendaciones de contenido parecido o detección de duplicados. Y puedes combinarla con `WHERE`, `JOIN` y transacciones, como cualquier otra consulta.
+
+<figure>
+<svg viewBox="0 0 640 185" width="100%" role="img" aria-labelledby="pv-title pv-desc" style="max-width:640px;font-family:inherit">
+<title id="pv-title">Cómo funciona la búsqueda por similitud con pgvector</title>
+<desc id="pv-desc">Para guardar, un texto se convierte en un embedding, que es una lista de números, y se almacena en la columna vector de la tabla documentos. Para consultar, el texto de la consulta se convierte en un embedding, se compara con los vectores de la tabla con ORDER BY embedding &lt;=&gt; y se devuelven las filas más cercanas.</desc>
+<defs><marker id="pv-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+<text x="10" y="22" font-size="12" font-weight="700" fill="currentColor" opacity="0.7">Guardar</text>
+<rect x="10" y="32" width="120" height="46" rx="8" fill="none" stroke="currentColor" stroke-opacity="0.4"/>
+<text x="70" y="52" text-anchor="middle" font-size="13" font-weight="700" fill="currentColor">Texto</text>
+<text x="70" y="68" text-anchor="middle" font-size="11" fill="currentColor" opacity="0.75">contenido</text>
+<rect x="170" y="32" width="120" height="46" rx="8" fill="none" stroke="currentColor" stroke-opacity="0.4"/>
+<text x="230" y="52" text-anchor="middle" font-size="13" font-weight="700" fill="currentColor">Embedding</text>
+<text x="230" y="68" text-anchor="middle" font-size="11" fill="currentColor" opacity="0.75">lista de números</text>
+<rect x="330" y="32" width="140" height="46" rx="8" style="fill:rgb(var(--tutorial-accent, 0 151 167) / 0.14);stroke:rgb(var(--tutorial-accent, 0 151 167))"/>
+<text x="400" y="52" text-anchor="middle" font-size="13" font-weight="700" fill="currentColor">documentos</text>
+<text x="400" y="68" text-anchor="middle" font-size="11" fill="currentColor" opacity="0.75">columna vector</text>
+<line x1="130" y1="55" x2="168" y2="55" stroke="currentColor" stroke-width="1.5" marker-end="url(#pv-arrow)"/>
+<line x1="290" y1="55" x2="328" y2="55" stroke="currentColor" stroke-width="1.5" marker-end="url(#pv-arrow)"/>
+<line x1="400" y1="78" x2="400" y2="118" stroke="currentColor" stroke-width="1.5" marker-end="url(#pv-arrow)"/>
+<text x="410" y="102" font-size="11" fill="currentColor" opacity="0.75">compara</text>
+<text x="10" y="108" font-size="12" font-weight="700" fill="currentColor" opacity="0.7">Consultar</text>
+<rect x="10" y="120" width="120" height="46" rx="8" fill="none" stroke="currentColor" stroke-opacity="0.4"/>
+<text x="70" y="140" text-anchor="middle" font-size="13" font-weight="700" fill="currentColor">Consulta</text>
+<text x="70" y="156" text-anchor="middle" font-size="11" fill="currentColor" opacity="0.75">en texto</text>
+<rect x="170" y="120" width="120" height="46" rx="8" fill="none" stroke="currentColor" stroke-opacity="0.4"/>
+<text x="230" y="140" text-anchor="middle" font-size="13" font-weight="700" fill="currentColor">Embedding</text>
+<text x="230" y="156" text-anchor="middle" font-size="11" fill="currentColor" opacity="0.75">lista de números</text>
+<rect x="330" y="120" width="140" height="46" rx="8" style="fill:rgb(var(--tutorial-accent, 0 151 167) / 0.14);stroke:rgb(var(--tutorial-accent, 0 151 167))"/>
+<text x="400" y="140" text-anchor="middle" font-size="13" font-weight="700" fill="currentColor">Similitud</text>
+<text x="400" y="156" text-anchor="middle" font-size="11" fill="currentColor" opacity="0.75" style="font-variant-ligatures:none;font-feature-settings:'calt' 0,'liga' 0">ORDER BY … &lt;=&gt;</text>
+<rect x="500" y="120" width="130" height="46" rx="8" fill="none" stroke="currentColor" stroke-opacity="0.4"/>
+<text x="565" y="140" text-anchor="middle" font-size="13" font-weight="700" fill="currentColor">Filas</text>
+<text x="565" y="156" text-anchor="middle" font-size="11" fill="currentColor" opacity="0.75">más cercanas</text>
+<line x1="130" y1="143" x2="168" y2="143" stroke="currentColor" stroke-width="1.5" marker-end="url(#pv-arrow)"/>
+<line x1="290" y1="143" x2="328" y2="143" stroke="currentColor" stroke-width="1.5" marker-end="url(#pv-arrow)"/>
+<line x1="470" y1="143" x2="498" y2="143" stroke="currentColor" stroke-width="1.5" marker-end="url(#pv-arrow)"/>
+</svg>
+<figcaption><small>Arriba, cómo se guarda un texto; abajo, cómo se busca el más parecido. Elaboración propia.</small></figcaption>
+</figure>
+
 
 ## Paso 1: instalar pgvector
 
@@ -58,7 +112,11 @@ CREATE TABLE documentos (
 );
 ```
 
-La dimensión del vector debe coincidir con la del modelo de embeddings que uses:
+<aside class="callout" data-type="warning">
+
+**Cuidado:** la dimensión del vector debe coincidir con la del modelo de embeddings que uses.
+
+</aside>
 
 | Modelo | Dimensiones |
 |---|---|
@@ -97,7 +155,11 @@ CREATE INDEX ON documentos USING hnsw (embedding vector_cosine_ops);
 CREATE INDEX ON documentos USING ivfflat (embedding vector_cosine_ops) WITH (lists = 100);
 ```
 
-Usa la clase de operador que coincide con tu operador: `vector_cosine_ops` para `<=>`, `vector_l2_ops` para `<->` y `vector_ip_ops` para `<#>`. Si no coinciden, PostgreSQL no usa el índice.
+<aside class="callout" data-type="warning">
+
+**Cuidado:** usa la clase de operador que coincide con tu operador: `vector_cosine_ops` para `<=>`, `vector_l2_ops` para `<->` y `vector_ip_ops` para `<#>`. Si no coinciden, PostgreSQL no usa el índice.
+
+</aside>
 
 Para mejorar la precisión de HNSW a cambio de velocidad, sube `hnsw.ef_search` (40 por defecto):
 
@@ -160,7 +222,11 @@ def buscar_similares(consulta: str, k: int = 5) -> list[dict]:
     return [{"id": f[0], "contenido": f[1], "similitud": f[2]} for f in filas]
 ```
 
-`register_vector` le enseña a psycopg a convertir arrays de NumPy al tipo `vector` y de vuelta. Sin esa línea, PostgreSQL recibe una lista y la consulta falla.
+<aside class="callout" data-type="tip">
+
+**Consejo:** `register_vector` le enseña a psycopg a convertir arrays de NumPy al tipo `vector` y de vuelta. Sin esa línea, PostgreSQL recibe una lista y la consulta falla.
+
+</aside>
 
 ## ¿Cómo hacer búsqueda híbrida con pgvector?
 
@@ -175,7 +241,13 @@ ORDER BY puntaje DESC
 LIMIT 10;
 ```
 
-Desde Python la ejecutas igual que la anterior, pasando `{"q": get_embedding(consulta), "texto": consulta}`. Ajusta los pesos según tus datos. Con tablas grandes, ordenar por una expresión combinada no usa el índice vectorial: primero trae unos 100 candidatos por similitud y luego reordénalos.
+Desde Python la ejecutas igual que la anterior, pasando `{"q": get_embedding(consulta), "texto": consulta}`. Ajusta los pesos según tus datos.
+
+<aside class="callout" data-type="warning">
+
+**Cuidado:** con tablas grandes, ordenar por una expresión combinada no usa el índice vectorial: primero trae unos 100 candidatos por similitud y luego reordénalos.
+
+</aside>
 
 ## ¿pgvector o una base de datos vectorial dedicada?
 
@@ -206,3 +278,8 @@ HNSW en casi todos los casos. IVFFlat solo si la memoria o el tiempo de construc
 
 **¿Cuántos vectores aguanta pgvector?**
 Millones sin problema con un índice HNSW y memoria suficiente para que el índice quepa en RAM. Más allá de decenas de millones conviene medir con tus datos o evaluar una base dedicada.
+
+## Qué sigue
+
+- Prueba la búsqueda híbrida para combinar la similitud de vectores con la búsqueda de texto completo, y ajusta los pesos según tus datos.
+- Si tu colección crece más allá de decenas de millones de vectores, mide con tus datos o evalúa una base dedicada.

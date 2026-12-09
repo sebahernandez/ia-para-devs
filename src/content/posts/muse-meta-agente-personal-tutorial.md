@@ -34,6 +34,13 @@ featured: true
 - **Lo mejor:** la integración con Instagram y las tareas de "media hora de pestañas".
 - **Lo peor:** los permisos que trae de serie y que sitios como Amazon lo bloquean.
 
+## Qué necesitas
+
+- Una **cuenta de Meta**: sirve la de Facebook o Instagram, o crear una con tu correo o teléfono (Paso 1).
+- Tener **18 años o más**.
+- Estar en un país donde Muse esté disponible: la Unión Europea o, en Latinoamérica, México.
+- La app para iPhone, Android o Mac, o un navegador web.
+
 ## Agente no es lo mismo que chat
 
 Un chat te responde y ahí se queda. Un agente **recibe un encargo y lo hace**: escribe correos, revisa tu agenda, busca reservas o gestiona una devolución.
@@ -184,7 +191,11 @@ Tardó **dos o tres minutos** y entregó un PDF de cuatro páginas: la receta, u
 
 Entre sus permisos aparece **publicar y editar publicaciones e historias** (aunque pide permiso antes), y también ver estadísticas, seguidores, comentarios y "me gusta". Revísalo antes de dejarlo conectado.
 
-Hablarle por mensaje directo dentro de Instagram requiere conectar aparte **Mensajes de Instagram**, lo que le da acceso a tus mensajes privados. Piénsalo dos veces.
+<aside class="callout" data-type="warning">
+
+**Cuidado:** hablarle por mensaje directo dentro de Instagram requiere conectar aparte **Mensajes de Instagram**, lo que le da acceso a tus mensajes privados. Piénsalo dos veces.
+
+</aside>
 
 ### Otros conectores
 
@@ -222,7 +233,11 @@ En **Permisos** eliges cuánto margen le das:
 <figcaption><small>Empieza a la izquierda y mueve el control hacia la derecha a medida que el agente gana tu confianza. Elaboración propia.</small></figcaption>
 </figure>
 
-**Mi recomendación:** al principio, **preguntar siempre**. Es más lento, pero en una semana sabrás qué hace bien y podrás darle libertad de a poco. Es el mismo principio de mínimo privilegio que aplicarías a cualquier integración.
+<aside class="callout" data-type="tip">
+
+**Consejo:** al principio, **preguntar siempre**. Es más lento, pero en una semana sabrás qué hace bien y podrás darle libertad de a poco. Es el mismo principio de mínimo privilegio que aplicarías a cualquier integración.
+
+</aside>
 
 ## Trabajo real 2: publicidad para un pequeño negocio
 
@@ -283,7 +298,13 @@ En México, Muse tiene conexión directa con tiendas como Coppel, Liverpool o Wa
 
 ### WhatsApp
 
-Se enlaza en **Configuración → Canales de mensajes** escaneando un código QR. **Ese código da control total del agente**: nunca se lo muestres a nadie.
+Se enlaza en **Configuración → Canales de mensajes** escaneando un código QR. **Ese código da control total del agente**.
+
+<aside class="callout" data-type="warning">
+
+**Cuidado:** nunca le muestres ese código QR a nadie.
+
+</aside>
 
 ## Paso 6: privacidad (viene activado de fábrica)
 
