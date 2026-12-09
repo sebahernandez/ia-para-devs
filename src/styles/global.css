@@ -18,6 +18,12 @@
   --ink-300: 139 143 153;
   --ink-200: 196 199 206;
   --ink-100: 232 234 239;
+
+  /* Acentos de los tutoriales. Contraste WCAG medido:
+     oscuro #00e5ff sobre #0a0a0b = 12.86:1, #ff9100 sobre #0a0a0b = 8.77:1;
+     claro #006978 sobre blanco = 6.38:1, #bf360c sobre blanco = 5.60:1. */
+  --tutorial-accent: 0 229 255;
+  --tutorial-warn: 255 145 0;
 }
 
 html.light {
@@ -31,6 +37,8 @@ html.light {
   --ink-300: 75 85 99;
   --ink-200: 55 65 81;
   --ink-100: 31 41 55;
+  --tutorial-accent: 0 105 120;
+  --tutorial-warn: 191 54 12;
 }
 
 /* Reset y estilos base — el resto vive en tailwind.config */
@@ -373,6 +381,105 @@ html.light {
 /* Logo adaptivo: una sola imagen, dos fuentes según tema */
   .logo-adaptive        { content: url('/logo-white.svg'); }
   html.light .logo-adaptive { content: url('/logo-black.svg'); }
+
+/* ─── Presentación de tutoriales ───────────────────────────────────
+   Va fuera de @layer a propósito: .callout solo aparece en el contenido
+   de los posts y Tailwind eliminaría esas reglas del build.
+   Todo cuelga de [data-category="tutorial"]; otras categorías no cambian.
+   Las variantes html.light compensan la especificidad de las reglas
+   "html.light .post-content …" definidas más arriba.
+─────────────────────────────────────────────────────────────────── */
+.post-content[data-category="tutorial"] h2 {
+  background: linear-gradient(rgb(var(--tutorial-accent) / 0.12), rgb(var(--tutorial-accent) / 0.12)) no-repeat;
+  background-size: 100% 100%;
+  border-left: 3px solid rgb(var(--tutorial-accent));
+  padding: 0.5rem 0.875rem;
+  border-radius: 0 0.5rem 0.5rem 0;
+}
+.post-content[data-category="tutorial"] h3 {
+  background: linear-gradient(transparent 62%, rgb(var(--tutorial-accent) / 0.28) 62%);
+  width: fit-content;
+  max-width: 100%;
+}
+
+.post-content[data-category="tutorial"] a,
+html.light .post-content[data-category="tutorial"] a {
+  color: rgb(var(--tutorial-accent));
+  text-decoration-color: rgb(var(--tutorial-accent) / 0.5);
+}
+.post-content[data-category="tutorial"] a:hover,
+html.light .post-content[data-category="tutorial"] a:hover {
+  text-decoration-color: rgb(var(--tutorial-accent));
+}
+
+.post-content[data-category="tutorial"] .callout {
+  --callout-color: var(--tutorial-accent);
+  border: 1px solid rgb(var(--callout-color) / 0.35);
+  border-left: 3px solid rgb(var(--callout-color));
+  background-color: rgb(var(--callout-color) / 0.07);
+  border-radius: 0.75rem;
+  padding: 1rem 1.25rem;
+}
+.post-content[data-category="tutorial"] .callout[data-type="warning"] {
+  --callout-color: var(--tutorial-warn);
+}
+.post-content[data-category="tutorial"] .callout[data-type="example"] {
+  --callout-color: var(--ink-200);
+}
+.post-content[data-category="tutorial"] .callout > * + * {
+  margin-top: 0.75rem;
+}
+.post-content[data-category="tutorial"] .callout > :first-child > strong:first-child {
+  color: rgb(var(--callout-color));
+}
+
+.post-content[data-category="tutorial"] figure {
+  margin-block: 2rem;
+  text-align: center;
+}
+.post-content[data-category="tutorial"] figure svg {
+  display: block;
+  margin-inline: auto;
+  max-width: 100%;
+  height: auto;
+}
+.post-content[data-category="tutorial"] figure iframe {
+  max-width: 100%;
+}
+.post-content[data-category="tutorial"] figcaption {
+  text-align: center;
+  font-size: 0.8125rem;
+  margin-top: 0.75rem;
+  color: rgb(var(--ink-300));
+}
+
+@keyframes tutorial-paint {
+  from { background-size: 0% 100%; }
+  to   { background-size: 100% 100%; }
+}
+@keyframes tutorial-reveal {
+  from { opacity: 0; transform: translateY(12px); }
+  to   { opacity: 1; transform: none; }
+}
+
+/* Animaciones ligadas al scroll: Chrome/Edge 115+, Safari 26+, Firefox 159+
+   (según InfoQ; sin confirmar en las notas de versión de Mozilla).
+   Sin soporte o con movimiento reducido, el contenido se ve final y estático. */
+@media screen and (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: view()) {
+    .post-content[data-category="tutorial"] h2 {
+      animation: tutorial-paint 1ms linear both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 70%;
+    }
+    .post-content[data-category="tutorial"] figure,
+    .post-content[data-category="tutorial"] .callout {
+      animation: tutorial-reveal 1ms linear both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 70%;
+    }
+  }
+}
 
 @layer utilities {
   .text-balance {
