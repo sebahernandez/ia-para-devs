@@ -218,13 +218,18 @@ html.light {
   .post-content code {
     @apply text-ink-100 bg-ink-800 px-1.5 py-0.5 rounded-md font-medium;
     font-size: 0.9em;
+    /* Sin ligaduras: la fuente convertía <=> y -> en flechas. */
+    font-variant-ligatures: none;
   }
   .post-content pre {
     @apply bg-ink-900 border border-ink-700 rounded-xl p-5 overflow-x-auto;
     font-size: 0.875rem;
   }
   .post-content pre code {
-    @apply bg-transparent p-0 text-ink-100;
+    @apply bg-transparent p-0;
+    /* Hereda el color que Shiki pone en el <pre>: con text-ink-100 el texto
+       sin resaltado quedaba oscuro sobre fondo oscuro en modo claro. */
+    color: inherit;
     font-size: inherit;
   }
 

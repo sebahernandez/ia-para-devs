@@ -37,8 +37,8 @@
 
 ## 6. Legibilidad del código
 
-- [ ] 6.1 Hacer que el texto de los bloques de código herede el color de su bloque, en todos los posts. Verificar en modo claro que un bloque sin resaltado (`text`) tiene un contraste de al menos 4.5:1 contra su fondo, y que en modo oscuro se ve igual que antes.
-- [ ] 6.2 Desactivar las ligaduras tipográficas en el código de los posts. Verificar que `<=>`, `<->` y `->` se muestran con sus caracteres, en línea y en bloque.
+- [x] 6.1 Hacer que el texto de los bloques de código herede el color de su bloque, en todos los posts. Verificar en modo claro que un bloque sin resaltado (`text`) tiene un contraste de al menos 4.5:1 contra su fondo, y que en modo oscuro se ve igual que antes.
+- [x] 6.2 Desactivar las ligaduras tipográficas en el código de los posts. Verificar que `<=>`, `<->` y `->` se muestran con sus caracteres, en línea y en bloque.
 
 ## 7. Publicación
 
