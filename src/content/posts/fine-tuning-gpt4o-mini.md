@@ -5,18 +5,17 @@ description: >-
   completa: preparación del dataset, formato JSONL, llamada a la API y
   evaluación del resultado.
 pubDate: '2025-09-15'
-category: tutorial
+category: herramientas
 tags:
   - fine-tuning
   - openai
   - gpt-4o-mini
-  - tutorial
 author: slagosdev
 ---
 
 El fine-tuning permite adaptar un modelo de OpenAI a un estilo, dominio o conjunto de tareas específico. Es útil cuando el prompt engineering ya no es suficiente para conseguir el comportamiento que necesitas de forma consistente.
 
-Una aclaración a diciembre de 2026: este tutorial se escribió para GPT-4o Mini, pero [la guía oficial de fine-tuning](https://developers.openai.com/api/docs/guides/fine-tuning) ya no lo lista entre los modelos que se pueden ajustar, y [OpenAI lo retira el 14 de enero de 2027](https://developers.openai.com/api/docs/deprecations). Además, OpenAI está cerrando la plataforma de fine-tuning. Por eso el ejemplo usa `gpt-4.1-mini-2025-04-14`, que sí aparece en la guía.
+Una aclaración a diciembre de 2026: esta guía se escribió para GPT-4o Mini, pero [la guía oficial de fine-tuning](https://developers.openai.com/api/docs/guides/fine-tuning) ya no lo lista entre los modelos que se pueden ajustar, y [OpenAI lo retira el 14 de enero de 2027](https://developers.openai.com/api/docs/deprecations). Además, OpenAI está cerrando la plataforma de fine-tuning. Por eso el ejemplo usa `gpt-4.1-mini-2025-04-14`, que sí aparece en la guía.
 
 En esta guía vas a decidir si te conviene, preparar un dataset en formato JSONL, lanzar el trabajo con Python y usar el modelo resultante.
 
