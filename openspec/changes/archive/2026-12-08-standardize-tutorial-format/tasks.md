@@ -42,9 +42,9 @@
 
 ## 7. Publicación
 
-- [ ] 7.1 Pedir la aprobación explícita del usuario para desplegar. Con ella, hacer commit y push a GitHub. Verificar que el commit está en el remoto antes de continuar.
-- [ ] 7.2 Republicar los cuatro tutoriales con `npx tsx scripts/update-post.ts <slug>`, después del push. Verificar que cada ejecución informa el post actualizado y el rebuild disparado.
-- [ ] 7.3 Verificar en producción: los cuatro tutoriales muestran títulos con fondo, enlaces con color, bloques destacados y diagramas en modo claro y oscuro; una muestra de tres de los 20 tutoriales que viven solo en la base de datos se ve correcta; y un post de otra categoría se ve igual que antes.
+- [x] 7.1 Pedir la aprobación explícita del usuario para desplegar. Con ella, hacer commit y push a GitHub. Verificar que el commit está en el remoto antes de continuar.
+- [x] 7.2 Republicar los cuatro tutoriales con `npx tsx scripts/update-post.ts <slug>`, después del push. Verificar que cada ejecución informa el post actualizado y el rebuild disparado.
+- [x] 7.3 Verificar en producción: los cuatro tutoriales muestran títulos con fondo, enlaces con color, bloques destacados y diagramas en modo claro y oscuro; una muestra de tres de los 20 tutoriales que viven solo en la base de datos se ve correcta; y un post de otra categoría se ve igual que antes.
 
 ## Workflow follow-up
 
