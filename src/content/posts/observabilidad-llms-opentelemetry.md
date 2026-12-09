@@ -1,5 +1,5 @@
 ---
-title: 'Tutorial: observabilidad de LLMs en producción con OpenTelemetry'
+title: Observabilidad de LLMs en producción con OpenTelemetry
 description: >-
   Desplegar un LLM sin observabilidad es volar a ciegas. Cómo instrumentar tus
   llamadas con estándares abiertos para saber qué pasa cuando algo falla.
@@ -8,18 +8,17 @@ category: herramientas
 tags:
   - observabilidad
   - opentelemetry
-  - tutorial
   - produccion
 author: slagosdev
 ---
 
-Cuando un LLM en producción da una respuesta mala, la pregunta es siempre la misma: ¿qué pasó exactamente? Qué prompt recibió, qué contexto, cuántos tokens, cuánto tardó, cuánto costó. Sin instrumentación, no tienes ninguna de esas respuestas. Este tutorial va sobre conseguirlas usando estándares abiertos, no una herramienta propietaria que te encierre.
+Cuando un LLM en producción da una respuesta mala, la pregunta es siempre la misma: ¿qué pasó exactamente? Qué prompt recibió, qué contexto, cuántos tokens, cuánto tardó, cuánto costó. Sin instrumentación, no tienes ninguna de esas respuestas. Este post va sobre conseguirlas usando estándares abiertos, no una herramienta propietaria que te encierre.
 
 ## Por qué OpenTelemetry y no una plataforma cerrada
 
 Hay muchas plataformas de "LLM observability" con dashboards bonitos. El problema es el lock-in: instrumentas para su SDK y quedas atado. OpenTelemetry (OTel) es el estándar de la industria para trazas y métricas, y existe una convención semántica para GenAI. Instrumentas una vez y exportas a donde quieras: Grafana, Datadog, un backend propio.
 
-Rung correcto de la escalera: usa el estándar que ya existe antes de adoptar un SDK propietario.
+La regla es simple: usa el estándar que ya existe antes de adoptar un SDK propietario.
 
 ## Los tres datos que importan
 
