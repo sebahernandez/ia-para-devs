@@ -220,6 +220,8 @@ html.light {
     font-size: 0.9em;
     /* Sin ligaduras: la fuente convertía <=> y -> en flechas. */
     font-variant-ligatures: none;
+    /* Una ruta o un nombre largo corta línea en vez de salirse de la pantalla. */
+    overflow-wrap: break-word;
   }
   .post-content pre {
     @apply bg-ink-900 border border-ink-700 rounded-xl p-5 overflow-x-auto;
@@ -231,6 +233,8 @@ html.light {
        sin resaltado quedaba oscuro sobre fondo oscuro en modo claro. */
     color: inherit;
     font-size: inherit;
+    /* Los bloques conservan sus líneas: una línea larga se desplaza, no se corta. */
+    overflow-wrap: normal;
   }
 
   .post-content blockquote {
