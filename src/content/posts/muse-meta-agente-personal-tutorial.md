@@ -16,7 +16,12 @@ featured: true
 
 **Muse**, el agente personal de **Meta**, llegó el **7 de diciembre de 2026** a toda la Unión Europea y se puede usar gratis. En este tutorial lo configuramos desde cero, le damos encargos reales y vemos dónde brilla y dónde todavía se queda corto.
 
-> Este tutorial está basado en [este video paso a paso](https://www.youtube.com/watch?v=yDTfVmynHbY), grabado con una cuenta real y la app en español.
+<figure>
+<div style="position:relative;width:100%;aspect-ratio:16/9">
+<iframe src="https://www.youtube-nocookie.com/embed/yDTfVmynHbY" title="Meta Muse: cómo usar GRATIS el nuevo agente de Meta desde CERO" style="position:absolute;inset:0;width:100%;height:100%;border:0" loading="lazy" allow="accelerometer; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>
+</div>
+<figcaption><small>Video original de <a href="https://www.youtube.com/@viviwsd">Vitoria Ferreira (@viviwsd)</a>. Este tutorial está basado en su video y se publica con su autorización.</small></figcaption>
+</figure>
 
 **Ojo si estás en Latinoamérica:** por ahora Muse solo está disponible en **México**. Desde Argentina, Colombia o Chile todavía no se puede abrir, pero cuando llegue a tu país vas a saber exactamente qué hacer.
 
@@ -304,7 +309,7 @@ Y la lección de fondo, que aplica a cualquier agente: **tú diriges, el agente 
 
 ## Fuentes
 
-- [Tutorial en video: Muse paso a paso](https://www.youtube.com/watch?v=yDTfVmynHbY)
+- [Meta Muse: cómo usar GRATIS el nuevo agente de Meta desde CERO (Vitoria Ferreira, YouTube)](https://www.youtube.com/watch?v=yDTfVmynHbY)
 - [Meta Makes Muse AI Agent Available Across the European Union (Unite.AI)](https://www.unite.ai/meta-makes-muse-ai-agent-available-across-the-european-union/)
 - [Meta lanza Muse, su agente de IA personal, en la Unión Europea (La Ecuación Digital)](https://www.laecuaciondigital.com/tecnologias/inteligencia-artificial/meta-muse-agente-ia-espana-europa/)
 - [Meta activa su agente de IA Muse en la Unión Europea (Mobile World Live)](https://www.mobileworldlive.com/spanish/meta-activa-su-agente-de-ia-muse-en-la-union-europea/)
