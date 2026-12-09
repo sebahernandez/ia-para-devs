@@ -5,7 +5,7 @@ description: >-
   sentido adoptar el protocolo y cuándo tu implementación propia de herramientas
   es más pragmática.
 pubDate: '2026-02-08'
-category: opinión
+category: opinion
 tags:
   - mcp
   - herramientas

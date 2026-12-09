@@ -25,7 +25,7 @@ const CATEGORIES = [
     sortOrder: 2,
   },
   {
-    slug: 'opinión',
+    slug: 'opinion',
     label: 'Opinión',
     description: 'Análisis editorial sobre hacia dónde va la industria y qué significa para los devs.',
     accentClass: 'cat-opinion',

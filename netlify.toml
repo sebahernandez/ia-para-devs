@@ -1,3 +1,15 @@
 [build]
   command = "npm run build"
   publish = "dist"
+
+# The "opinión" category slug was renamed to "opinion". Both spellings of the
+# old path are listed because the accent can arrive raw or percent-encoded.
+[[redirects]]
+  from = "/categorias/opinión/"
+  to = "/categorias/opinion/"
+  status = 301
+
+[[redirects]]
+  from = "/categorias/opini%C3%B3n/"
+  to = "/categorias/opinion/"
+  status = 301

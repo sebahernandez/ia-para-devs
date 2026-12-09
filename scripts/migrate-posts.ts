@@ -16,7 +16,7 @@ const frontmatterSchema = z.object({
   updatedDate: z.coerce.date().optional(),
   author: z.string().default('slagosdev'),
   tags: z.array(z.string()).default([]),
-  category: z.enum(['modelos', 'herramientas', 'investigacion', 'opinión', 'tutorial']),
+  category: z.enum(['modelos', 'herramientas', 'investigacion', 'opinion', 'tutorial']),
   draft: z.boolean().default(false),
   featured: z.boolean().default(false),
 });

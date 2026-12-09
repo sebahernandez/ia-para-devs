@@ -4,7 +4,7 @@ description: >-
   Los modelos ahora garantizan salida conforme a un JSON Schema. Se acabó el
   regex sobre respuestas rotas. Qué cambia para el dev y dónde sigue fallando.
 pubDate: '2026-07-10'
-category: opinión
+category: opinion
 tags:
   - structured-outputs
   - json-schema

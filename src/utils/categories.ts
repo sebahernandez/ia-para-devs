@@ -5,7 +5,7 @@ export function getCatClass(slug: string): string {
     herramientas: 'cat-herramientas',
     modelos: 'cat-modelos',
     investigacion: 'cat-investigacion',
-    'opinión': 'cat-opinion',
+    opinion: 'cat-opinion',
   };
   return map[slug] ?? '';
 }
