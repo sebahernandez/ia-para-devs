@@ -10,7 +10,7 @@ tags:
   - mcp
   - herramientas
   - arquitectura
-  - opinión
+  - opinion
 author: slagosdev
 ---
 
